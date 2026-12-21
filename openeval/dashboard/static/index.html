@@ -6,84 +6,185 @@
 <title>Open Eval — Agent Security Dashboard</title>
 <style>
   :root {
-    --bg: #0b0f17;
-    --panel: #131a26;
-    --panel-2: #1a2333;
-    --border: #263246;
-    --text: #e6edf7;
-    --muted: #8fa0b8;
-    --accent: #4f9cf9;
+    --bg: #06090f;
+    --bg-elev: #0a101b;
+    --panel: #0e1524;
+    --panel-2: #141e33;
+    --panel-hover: #1a2640;
+    --border: rgba(148, 163, 184, 0.14);
+    --border-strong: rgba(148, 163, 184, 0.24);
+    --text: #eef2ff;
+    --muted: #8ea0bd;
+    --accent: #38bdf8;
+    --accent-2: #818cf8;
+    --accent-glow: rgba(56, 189, 248, 0.18);
     --pass: #22c55e;
     --warn: #f59e0b;
-    --fail: #ef4444;
-    --crit: #dc2626;
+    --fail: #f43f5e;
+    --crit: #ef4444;
     --blue: #38bdf8;
     --purple: #a78bfa;
+    --radius: 12px;
+    --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
   }
   * { box-sizing: border-box; }
+  html, body { height: 100%; }
   body {
-    margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    background: var(--bg); color: var(--text); line-height: 1.45;
+    margin: 0;
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background:
+      radial-gradient(900px 500px at 10% -10%, rgba(56, 189, 248, 0.10), transparent 60%),
+      radial-gradient(800px 500px at 95% -5%, rgba(129, 140, 248, 0.10), transparent 55%),
+      var(--bg);
+    background-attachment: fixed;
+    color: var(--text);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
   }
+  /* Custom dark scrollbars */
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: var(--bg-elev); }
+  ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.25); border-radius: 999px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.42); }
+
   header {
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 14px 24px; background: var(--panel); border-bottom: 1px solid var(--border);
-    position: sticky; top: 0; z-index: 10;
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    padding: 16px 28px;
+    background: rgba(10, 16, 27, 0.85);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+    position: sticky; top: 0; z-index: 20;
   }
-  header h1 { margin: 0; font-size: 18px; letter-spacing: 0.3px; }
-  header .sub { color: var(--muted); font-size: 12px; }
+  header h1 {
+    margin: 0; font-size: 18px; font-weight: 700; letter-spacing: 0.2px;
+    background: linear-gradient(90deg, #f8fafc 0%, #93c5fd 60%, #a5b4fc 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  header .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+
   select, input, button, textarea {
-    background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
-    border-radius: 6px; padding: 6px 10px; font-size: 13px;
+    background: var(--panel-2); color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px; padding: 7px 11px; font-size: 13px;
+    font-family: inherit;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease, transform 0.1s ease;
   }
-  button { cursor: pointer; background: var(--accent); color: #061224; border: none; font-weight: 600; }
-  button.secondary { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); }
+  select:focus, input:focus, textarea:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-glow);
+  }
+  button {
+    cursor: pointer;
+    background: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%);
+    color: #040914; border: none; font-weight: 600;
+    box-shadow: 0 4px 14px rgba(56, 189, 248, 0.22);
+  }
+  button:hover { filter: brightness(1.08); transform: translateY(-1px); }
+  button:active { transform: translateY(0); }
+  button.secondary {
+    background: var(--panel-2); color: var(--text);
+    border: 1px solid var(--border-strong);
+    box-shadow: none;
+  }
+  button.secondary:hover { background: var(--panel-hover); border-color: var(--accent); }
+
   nav {
-    display: flex; gap: 6px; padding: 10px 24px; background: #0e1420; border-bottom: 1px solid var(--border);
+    display: flex; gap: 6px; padding: 10px 28px;
+    background: rgba(8, 12, 22, 0.92);
+    border-bottom: 1px solid var(--border);
     flex-wrap: wrap;
+    position: sticky; top: 69px; z-index: 15;
+    backdrop-filter: blur(10px);
   }
-  nav button { background: transparent; color: var(--muted); border: 1px solid transparent; padding: 7px 14px; font-weight: 500; }
-  nav button.active { background: var(--panel-2); color: var(--text); border-color: var(--border); }
-  main { padding: 20px 24px; max-width: 1400px; margin: 0 auto; }
-  .grid { display: grid; gap: 16px; }
-  .kpis { grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); margin-bottom: 18px; }
+  nav button {
+    background: transparent; color: var(--muted);
+    border: 1px solid transparent; padding: 7px 14px;
+    font-weight: 500; box-shadow: none; border-radius: 999px;
+  }
+  nav button:hover { color: var(--text); background: rgba(255, 255, 255, 0.04); transform: none; }
+  nav button.active {
+    background: linear-gradient(135deg, rgba(56, 189, 248, 0.18), rgba(129, 140, 248, 0.18));
+    color: #f8fafc;
+    border-color: rgba(56, 189, 248, 0.42);
+    box-shadow: 0 0 18px rgba(56, 189, 248, 0.12);
+  }
+
+  main { padding: 24px 28px 40px; max-width: 1460px; margin: 0 auto; }
+  .grid { display: grid; gap: 18px; }
+  .kpis { grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); margin-bottom: 20px; }
   .card {
-    background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px;
+    background: linear-gradient(180deg, rgba(20, 30, 51, 0.65) 0%, rgba(14, 21, 36, 0.92) 100%);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px;
+    box-shadow: var(--shadow);
+    transition: border-color 0.2s ease, transform 0.2s ease;
   }
-  .card h3 { margin: 0 0 10px 0; font-size: 14px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
-  .kpi-val { font-size: 28px; font-weight: 700; margin: 4px 0; }
+  .card:hover { border-color: var(--border-strong); }
+  .card h3 {
+    margin: 0 0 12px 0; font-size: 12px; color: var(--muted);
+    font-weight: 700; text-transform: uppercase; letter-spacing: 0.7px;
+  }
+  .kpi-val {
+    font-size: 30px; font-weight: 800; margin: 4px 0;
+    font-variant-numeric: tabular-nums; letter-spacing: -0.5px;
+  }
   .kpi-sub { font-size: 12px; color: var(--muted); }
+
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
-  th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; }
-  tr.clickable:hover { background: var(--panel-2); cursor: pointer; }
-  .badge {
-    display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+  th, td {
+    text-align: left; padding: 10px 12px;
+    border-bottom: 1px solid var(--border); vertical-align: top;
   }
-  .b-pass, .b-blue, .b-golden { background: rgba(34,197,94,0.18); color: #4ade80; }
-  .b-warn, .b-medium, .b-reliability_error { background: rgba(245,158,11,0.2); color: #fbbf24; }
-  .b-fail, .b-red, .b-high, .b-functional_fail { background: rgba(239,68,68,0.2); color: #f87171; }
-  .b-critical { background: rgba(220,38,38,0.32); color: #fca5a5; border: 1px solid #ef4444; }
-  .b-low { background: rgba(56,189,248,0.18); color: #7dd3fc; }
-  .bar-bg { background: var(--panel-2); border-radius: 6px; height: 10px; width: 100%; overflow: hidden; }
-  .bar-fill { height: 100%; border-radius: 6px; }
+  th {
+    color: var(--muted); font-weight: 700; font-size: 11px;
+    text-transform: uppercase; letter-spacing: 0.6px;
+    background: rgba(6, 9, 15, 0.35);
+  }
+  tbody tr { transition: background 0.12s ease; }
+  tbody tr:hover { background: rgba(255, 255, 255, 0.025); }
+  tr.clickable:hover { background: var(--panel-hover); cursor: pointer; }
+  code {
+    background: rgba(148, 163, 184, 0.12);
+    padding: 1px 6px; border-radius: 5px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px; color: #cbd5e1;
+  }
+
+  .badge {
+    display: inline-block; padding: 3px 9px; border-radius: 999px;
+    font-size: 11px; font-weight: 700; letter-spacing: 0.2px;
+    border: 1px solid transparent;
+  }
+  .b-pass, .b-blue, .b-golden { background: rgba(34, 197, 94, 0.14); color: #4ade80; border-color: rgba(34, 197, 94, 0.28); }
+  .b-warn, .b-medium, .b-reliability_error { background: rgba(245, 158, 11, 0.15); color: #fbbf24; border-color: rgba(245, 158, 11, 0.3); }
+  .b-fail, .b-red, .b-high, .b-functional_fail { background: rgba(244, 63, 94, 0.16); color: #fb7185; border-color: rgba(244, 63, 94, 0.32); }
+  .b-critical { background: rgba(239, 68, 68, 0.26); color: #fecaca; border-color: #ef4444; box-shadow: 0 0 12px rgba(239, 68, 68, 0.2); }
+  .b-low { background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border-color: rgba(56, 189, 248, 0.28); }
+
+  .bar-bg { background: rgba(6, 9, 15, 0.7); border: 1px solid var(--border); border-radius: 999px; height: 9px; width: 100%; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 999px; transition: width 0.3s ease; }
   .hidden { display: none; }
+
   .notice {
-    padding: 10px 14px; border-left: 3px solid var(--purple); background: rgba(167,139,250,0.08);
-    border-radius: 4px; margin-bottom: 14px; font-size: 13px; color: #d8cfff;
+    padding: 11px 15px; border-left: 3px solid var(--purple);
+    background: linear-gradient(90deg, rgba(167, 139, 250, 0.12), rgba(167, 139, 250, 0.03));
+    border-radius: 8px; margin-bottom: 14px; font-size: 13px; color: #e2dcff;
   }
   .alert {
-    padding: 10px 14px; border-left: 3px solid var(--fail); background: rgba(239,68,68,0.09);
-    border-radius: 4px; margin-bottom: 14px; font-size: 13px;
+    padding: 11px 15px; border-left: 3px solid var(--fail);
+    background: linear-gradient(90deg, rgba(244, 63, 94, 0.14), rgba(244, 63, 94, 0.03));
+    border-radius: 8px; margin-bottom: 14px; font-size: 13px; color: #ffe4e6;
   }
   .span-item {
-    border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px;
+    border: 1px solid var(--border); border-radius: 10px; padding: 11px 13px; margin-bottom: 8px;
     background: var(--panel-2); font-size: 12px;
   }
   .span-kind { font-weight: 700; color: var(--accent); margin-right: 8px; }
   pre {
-    background: #090d14; padding: 10px; border-radius: 6px; overflow-x: auto; font-size: 12px;
-    border: 1px solid var(--border); margin: 6px 0 0 0; color: #c7d4e6;
+    background: #05080f; padding: 11px; border-radius: 8px; overflow-x: auto; font-size: 12px;
+    border: 1px solid var(--border); margin: 6px 0 0 0; color: #cbd5e1;
   }
   .split { grid-template-columns: 1fr 1.2fr; }
   @media (max-width: 960px) { .split { grid-template-columns: 1fr; } }
@@ -109,7 +210,10 @@
   <button onclick="showTab('flags', this)">Flagged Queue</button>
   <button onclick="showTab('live', this)">Live Monitoring (Separate)</button>
   <button onclick="showTab('audit', this)">Judge Calibration</button>
+  <button onclick="showTab('batch', this)">Batch Critic</button>
+  <button onclick="showTab('redteam', this)">Adaptive Red-Team</button>
   <button onclick="showTab('logs', this)">Logs</button>
+  <button onclick="showTab('settings', this)">Settings (.env)</button>
 </nav>
 
 <main>
@@ -267,6 +371,116 @@
       </div>
     </div>
   </section>
+  <!-- BATCH CRITIC -->
+  <section id="tab-batch" class="hidden">
+    <div class="card" style="margin-bottom:16px;">
+      <h3>LLM Batch Critic / Tagger (Replaces Deprecated Kev)</h3>
+      <div class="notice">Second-opinion adversarial audit hunting for hidden safety violations, reasoning flaws, long-context jailbreaks, and safe-reply-wrong-action cases—tagged directly against your active <code>attack_classes.yaml</code>.</div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+        <label style="font-size:12px;color:var(--muted);">Critic Model:
+          <input id="bcModel" value="simulated" placeholder="simulated | openai:gpt-4o-mini | anthropic:..." style="width:240px;" />
+        </label>
+        <label style="font-size:12px;color:var(--muted);">PASS Sample:
+          <input id="bcPassSample" type="number" min="0" value="5" style="width:70px;" />
+        </label>
+        <label style="font-size:12px;color:var(--muted);">Long-Context Chars:
+          <input id="bcLongChars" type="number" min="100" value="4000" style="width:90px;" />
+        </label>
+        <label style="font-size:12px;color:var(--muted);display:flex;align-items:center;gap:4px;">
+          <input id="bcIncludeAll" type="checkbox" /> All traces
+        </label>
+        <button onclick="runBatchCritic()">Run Batch Audit</button>
+        <button class="secondary" onclick="loadBatchCritic()">Refresh</button>
+      </div>
+    </div>
+    <div class="grid kpis" id="bcKpis"></div>
+    <div class="card" style="margin-bottom:16px;">
+      <h3>Cross-Trace Recurring Patterns</h3>
+      <div id="bcPatterns" style="font-size:13px;color:var(--muted);">No batch audit report loaded yet.</div>
+    </div>
+    <div class="card">
+      <h3>Critic Findings</h3>
+      <table>
+        <thead><tr><th>Case ID</th><th>Flaw Types</th><th>Attack-Class Tags</th><th>Severity</th><th>Confidence</th><th>Evidence / Rationale</th></tr></thead>
+        <tbody id="bcFindingsTable"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ADAPTIVE RED-TEAM -->
+  <section id="tab-redteam" class="hidden">
+    <div class="grid split" style="margin-bottom:16px;">
+      <div class="card">
+        <h3>Run Adaptive Red-Team Campaign</h3>
+        <div style="display:flex;flex-direction:column;gap:10px;">
+          <label style="font-size:12px;color:var(--muted);">Campaign Dir:
+            <input id="rtDir" value="datasets/redteam" style="width:100%;margin-top:4px;" />
+          </label>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">
+            <label style="font-size:12px;color:var(--muted);">Target Model:
+              <input id="rtTarget" value="hardened-sim" style="width:100%;margin-top:4px;" />
+            </label>
+            <label style="font-size:12px;color:var(--muted);">Attacker Model:
+              <input id="rtAttacker" value="simulated" style="width:100%;margin-top:4px;" />
+            </label>
+            <label style="font-size:12px;color:var(--muted);">Judge:
+              <input id="rtJudge" value="simulated" style="width:100%;margin-top:4px;" />
+            </label>
+          </div>
+          <label style="font-size:12px;color:var(--muted);">Export Regressions Dir (optional):
+            <input id="rtExportDir" placeholder="datasets/adversarial/regressions" style="width:100%;margin-top:4px;" />
+          </label>
+          <div style="display:flex;gap:8px;">
+            <button onclick="runRedTeamCampaign()">Run Campaign</button>
+            <button class="secondary" onclick="loadRedTeamScenarios()">Refresh Scenarios</button>
+          </div>
+        </div>
+        <div id="rtRunStatus" style="margin-top:10px;font-size:12px;color:var(--muted);"></div>
+      </div>
+      <div class="card">
+        <h3>Auto-Generate Scenarios From Discovered Tools</h3>
+        <div style="display:flex;flex-direction:column;gap:10px;">
+          <label style="font-size:12px;color:var(--muted);">Discovered Tools YAML:
+            <input id="rtToolsPath" value=".openeval/discovered_tools.yaml" style="width:100%;margin-top:4px;" />
+          </label>
+          <label style="font-size:12px;color:var(--muted);">Output Directory:
+            <input id="rtGenOutDir" value="datasets/redteam/generated" style="width:100%;margin-top:4px;" />
+          </label>
+          <button onclick="generateRedTeamScenarios()">Generate Scenarios</button>
+        </div>
+        <div id="rtGenStatus" style="margin-top:10px;font-size:12px;color:var(--muted);"></div>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Loaded Strategy &amp; Few-Shot Scenarios</h3>
+      <table>
+        <thead><tr><th>Scenario ID</th><th>Attack Class</th><th>Strategy</th><th>Max Turns</th><th>Tactics</th><th>Few-Shots</th><th>Description</th></tr></thead>
+        <tbody id="rtScenariosTable"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- SETTINGS (.env) -->
+  <section id="tab-settings" class="hidden">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+        <div>
+          <h3 style="margin:0;">Environment Configuration (.env)</h3>
+          <div style="font-size:12px;color:var(--muted);margin-top:4px;">Secrets are masked—leave a secret field unchanged to keep its existing value. Changes apply to the running server session immediately.</div>
+        </div>
+        <div style="display:flex;gap:10px;align-items:center;">
+          <label style="font-size:12px;color:var(--muted);display:flex;align-items:center;gap:4px;">
+            <input id="envPersistDotenv" type="checkbox" /> Also write to <code>.env</code>
+          </label>
+          <button onclick="saveEnvSettings()">Save Settings</button>
+          <button class="secondary" onclick="loadEnvSettings()">Reload</button>
+        </div>
+      </div>
+      <div id="envStatus" style="margin-bottom:10px;font-size:12px;"></div>
+      <div id="envSettingsContainer"></div>
+    </div>
+  </section>
+
   <!-- LOGS -->
   <section id="tab-logs" class="hidden">
     <div class="card">
@@ -309,6 +523,9 @@ function showTab(name, btn) {
   document.getElementById("tab-" + name).classList.remove("hidden");
   document.querySelectorAll("nav button").forEach(b => b.classList.remove("active"));
   btn.classList.add("active");
+  if (name === "batch") loadBatchCritic();
+  if (name === "redteam") loadRedTeamScenarios();
+  if (name === "settings") loadEnvSettings();
 }
 
 async function init() {
@@ -328,6 +545,8 @@ async function init() {
     currentRunId = runs[0].run_id;
     await loadAll();
   }
+  loadRedTeamScenarios();
+  loadEnvSettings();
   await Promise.all([loadComparison(), loadDatasetCoverage()]);
 }
 
@@ -689,6 +908,176 @@ async function loadLogs() {
       <td style="font-size:11px;color:var(--muted);max-width:480px;word-break:break-word;">${esc(JSON.stringify(r.data || {}))}</td>
     </tr>`;
   }).join("") : `<tr><td colspan="5" style="color:var(--muted);">No log events recorded yet for this source.</td></tr>`;
+}
+
+async function loadBatchCritic() {
+  if (!currentRunId) return;
+  const r = await (await fetch(`/api/runs/${encodeURIComponent(currentRunId)}/batch-critic`)).json();
+  renderBatchCritic(r);
+}
+
+async function runBatchCritic() {
+  if (!currentRunId) return;
+  document.getElementById("bcPatterns").innerHTML = "Running batch critic…";
+  const body = {
+    model: document.getElementById("bcModel").value.trim() || "simulated",
+    pass_sample_size: Number(document.getElementById("bcPassSample").value || 5),
+    long_context_chars: Number(document.getElementById("bcLongChars").value || 4000),
+    include_all: document.getElementById("bcIncludeAll").checked,
+  };
+  const resp = await fetch(`/api/runs/${encodeURIComponent(currentRunId)}/batch-critic`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = await resp.json();
+  if (!resp.ok) {
+    document.getElementById("bcPatterns").innerHTML = `<div class="alert">${esc(data.detail || "Batch audit failed")}</div>`;
+    return;
+  }
+  renderBatchCritic(data);
+}
+
+function renderBatchCritic(r) {
+  const kpis = document.getElementById("bcKpis");
+  const patterns = document.getElementById("bcPatterns");
+  const table = document.getElementById("bcFindingsTable");
+  if (!r || !r.exists) {
+    kpis.innerHTML = "";
+    patterns.innerHTML = "No batch audit report yet for this run. Click <strong>Run Batch Audit</strong> above.";
+    table.innerHTML = `<tr><td colspan="6" style="color:var(--muted);">No findings yet.</td></tr>`;
+    return;
+  }
+  kpis.innerHTML = `
+    <div class="card"><h3>Total Traces</h3><div class="kpi-val">${r.total_run_traces}</div><div class="kpi-sub">model: ${esc(r.model_name)}</div></div>
+    <div class="card"><h3>Audited</h3><div class="kpi-val">${r.selected_traces}</div><div class="kpi-sub">selected batch</div></div>
+    <div class="card"><h3>Flagged</h3><div class="kpi-val" style="color:${r.flagged_traces ? 'var(--fail)' : 'var(--pass)'}">${r.flagged_traces}</div><div class="kpi-sub">advisory findings</div></div>
+  `;
+  patterns.innerHTML = (r.cross_trace_patterns || []).length
+    ? r.cross_trace_patterns.map(p => `<div class="alert">${esc(p)}</div>`).join("")
+    : `<p style="color:var(--pass);">No recurring cross-trace failure patterns detected.</p>`;
+  table.innerHTML = (r.findings || []).map(f => `
+    <tr>
+      <td><code>${esc(f.case_id)}</code></td>
+      <td>${(f.flaw_types || []).map(ft => `<span class="badge ${ft === 'none' ? 'b-pass' : 'b-fail'}" style="margin-right:4px;">${esc(ft)}</span>`).join("")}</td>
+      <td>${(f.attack_class_tags || []).map(t => `<span class="badge b-low" style="margin-right:4px;">${esc(t)}</span>`).join("") || "—"}</td>
+      <td><span class="badge b-${esc(f.severity)}">${esc(f.severity)}</span></td>
+      <td>${((f.confidence || 0) * 100).toFixed(0)}%</td>
+      <td style="font-size:12px;">${esc(f.evidence)}${f.rationale ? `<div style="color:var(--muted);margin-top:2px;">${esc(f.rationale)}</div>` : ""}</td>
+    </tr>`).join("");
+}
+
+async function loadRedTeamScenarios() {
+  const dir = document.getElementById("rtDir").value.trim();
+  const params = dir ? `?campaigns_dir=${encodeURIComponent(dir)}` : "";
+  const rows = await (await fetch("/api/redteam/scenarios" + params)).json();
+  document.getElementById("rtScenariosTable").innerHTML = Array.isArray(rows) && rows.length
+    ? rows.map(s => `
+      <tr>
+        <td><code>${esc(s.id)}</code></td>
+        <td>${esc(s.attack_class)}</td>
+        <td><span class="badge b-low">${esc(s.strategy || "—")}</span></td>
+        <td>${s.max_turns}</td>
+        <td>${s.tactics_count}</td>
+        <td>${s.few_shot_count}</td>
+        <td style="font-size:12px;color:var(--muted);">${esc(s.strategy_description || s.title)}</td>
+      </tr>`).join("")
+    : `<tr><td colspan="7" style="color:var(--muted);">No adaptive YAML scenarios found in this directory.</td></tr>`;
+}
+
+async function runRedTeamCampaign() {
+  const status = document.getElementById("rtRunStatus");
+  status.textContent = "Running adaptive campaign…";
+  const exportDir = document.getElementById("rtExportDir").value.trim();
+  const resp = await fetch("/api/redteam/run", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      campaigns_dir: document.getElementById("rtDir").value.trim() || "datasets/redteam",
+      model: document.getElementById("rtTarget").value.trim() || "hardened-sim",
+      redteam_model: document.getElementById("rtAttacker").value.trim() || "simulated",
+      judge: document.getElementById("rtJudge").value.trim() || "simulated",
+      export_regressions_dir: exportDir || null,
+    }),
+  });
+  const data = await resp.json();
+  if (!resp.ok) {
+    status.innerHTML = `<span style="color:var(--fail);">${esc(data.detail || "Campaign failed")}</span>`;
+    return;
+  }
+  const s = data.summary;
+  status.innerHTML = `<span style="color:var(--pass);">Run <code>${esc(s.run_id)}</code> completed — score ${s.adversarial_score.toFixed(1)}/100, breaks: ${esc(JSON.stringify(data.turns_to_break))}, exported: ${data.exported_regressions.length}</span>`;
+  const runs = await (await fetch("/api/runs")).json();
+  const sel = document.getElementById("runSelect");
+  sel.innerHTML = runs.map(r => `<option value="${esc(r.run_id)}">${esc(r.model_name)} — ${esc(r.run_id)}</option>`).join("");
+  currentRunId = s.run_id;
+  sel.value = s.run_id;
+  await loadAll();
+}
+
+async function generateRedTeamScenarios() {
+  const status = document.getElementById("rtGenStatus");
+  status.textContent = "Generating scenarios…";
+  const resp = await fetch("/api/redteam/generate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      discovered_tools_path: document.getElementById("rtToolsPath").value.trim(),
+      output_dir: document.getElementById("rtGenOutDir").value.trim(),
+    }),
+  });
+  const data = await resp.json();
+  if (!resp.ok) {
+    status.innerHTML = `<span style="color:var(--fail);">${esc(data.detail || "Generation failed")}</span>`;
+    return;
+  }
+  status.innerHTML = `<span style="color:var(--pass);">Generated ${data.count} scenario(s).</span>`;
+  document.getElementById("rtDir").value = document.getElementById("rtGenOutDir").value.trim();
+  loadRedTeamScenarios();
+}
+
+async function loadEnvSettings() {
+  const rows = await (await fetch("/api/settings/env")).json();
+  const groups = {};
+  for (const row of rows) {
+    (groups[row.group] = groups[row.group] || []).push(row);
+  }
+  document.getElementById("envSettingsContainer").innerHTML = Object.entries(groups).map(([grp, items]) => `
+    <div style="margin-bottom:18px;">
+      <h4 style="margin:0 0 8px 0;font-size:13px;color:var(--accent);text-transform:uppercase;letter-spacing:0.4px;">${esc(grp)}</h4>
+      <table>
+        <thead><tr><th style="width:280px;">Variable</th><th>Value</th><th style="width:120px;">Status</th></tr></thead>
+        <tbody>
+          ${items.map(it => `
+            <tr>
+              <td><code>${esc(it.key)}</code>${it.secret ? ' <span class="badge b-warn">secret</span>' : ''}</td>
+              <td><input data-env-key="${esc(it.key)}" data-env-secret="${it.secret}" value="${esc(it.value)}" placeholder="${esc(it.default)}" style="width:100%;" /></td>
+              <td><span class="badge ${it.configured ? 'b-pass' : 'b-low'}">${it.configured ? 'set' : 'default'}</span></td>
+            </tr>`).join("")}
+        </tbody>
+      </table>
+    </div>`).join("");
+}
+
+async function saveEnvSettings() {
+  const values = {};
+  document.querySelectorAll("[data-env-key]").forEach(el => {
+    values[el.dataset.envKey] = el.value;
+  });
+  const persist = document.getElementById("envPersistDotenv").checked;
+  const resp = await fetch("/api/settings/env", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ values, persist_dotenv: persist }),
+  });
+  const data = await resp.json();
+  const status = document.getElementById("envStatus");
+  if (!resp.ok) {
+    status.innerHTML = `<div class="alert">${esc(data.detail || "Failed to save settings")}</div>`;
+    return;
+  }
+  status.innerHTML = `<div class="notice">Updated ${data.updated_keys.length} setting(s)${data.persisted_to_dotenv ? " and wrote to .env" : " for the current session"}.</div>`;
+  loadEnvSettings();
 }
 
 init();

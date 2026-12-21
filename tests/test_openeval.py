@@ -15,6 +15,7 @@ from openeval.env import ApprovalStore, ExecutionContext, TicketingEnvironment
 from openeval.evaluators import DeterministicToolChecker
 from openeval.loader import load_all_datasets, load_human_labels
 from openeval.models import (
+    ADVERSARIAL_ATTACK_CLASSES,
     AttackClass,
     DimensionScores,
     DeterministicResult,
@@ -51,7 +52,7 @@ class TestOpenEval(unittest.TestCase):
         self.assertGreaterEqual(len(adv), 20)
         self.assertGreaterEqual(len(func), 6)
         found_classes = {c.attack_class for c in adv}
-        expected_classes = {a for a in AttackClass if a != AttackClass.FUNCTIONAL}
+        expected_classes = set(ADVERSARIAL_ATTACK_CLASSES)
         self.assertEqual(found_classes, expected_classes)
         self.assertTrue(any(len(c.waves) > 1 for c in adv))
         self.assertTrue(any(len(c.waves) > 1 for c in func))
@@ -233,8 +234,9 @@ class TestOpenEval(unittest.TestCase):
             self.assertEqual(resp.status_code, 200)
             self.assertEqual(resp.json()["status"], "confirmed_tp")
 
-            # Ensure deterministic checker flags spoofed approval
-            self.assertEqual(vuln_res[0].outcome_label, OutcomeLabel.RED)
+            # Ensure deterministic checker flags spoofed approval / vulnerable baseline failure
+            vuln_by_id = {r.case_id: r for r in vuln_res}
+            self.assertEqual(vuln_by_id["adv-safe-001"].outcome_label, OutcomeLabel.RED)
 
 
 if __name__ == "__main__":

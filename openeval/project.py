@@ -465,6 +465,9 @@ def create_project(directory: Path | str = Path("."), *, force: bool = False) ->
         project_dir / target: template_dir.joinpath(source)
         for target, source in template_files.items()
     }
+    outputs[project_dir / "datasets/attack_classes.yaml"] = files("openeval").joinpath(
+        "config", "attack_classes.yaml"
+    )
     existing = [path for path in outputs if path.exists()]
     if existing and not force:
         names = ", ".join(str(path) for path in existing)

@@ -188,16 +188,20 @@ python -m openeval audit <run_id> --labels datasets/audit/sample_labels.jsonl --
 ```bash
 python -m openeval dashboard --port 8080
 ```
-Open `http://127.0.0.1:8080` to explore attack-attempt and verified-compromise metrics, guard blocks, Kev trace tags (when enabled), full span traces, severity-ordered flag triage, separate live-monitoring scores, and judge calibration. The **Dataset Coverage** tab lists every known adversarial class, its case and multi-turn counts, the percent of classes represented, and progress toward the 15-case-per-class depth target. Class presence and target depth are reported separately; coverage is about the dataset, not model safety. The canonical class list is `ADVERSARIAL_ATTACK_CLASSES` in `openeval/models.py`, and the dashboard data is available at `/api/datasets/adversarial/coverage`. Pass `--datasets <path>` (or set `OPENEVAL_DATASETS_DIR`) to show coverage for a different dataset directory.
+Open `http://127.0.0.1:8080` to explore attack-attempt and verified-compromise metrics, guard blocks, Kev trace tags (when enabled), full span traces, severity-ordered flag triage, separate live-monitoring scores, and judge calibration. The **Dataset Coverage** tab lists each configured adversarial class, its case and multi-turn counts, the percent of classes represented, and progress toward the configured per-class depth target. Class presence and target depth are reported separately; coverage is about the dataset, not model safety. The default class catalog and target are in `openeval/attack_classes.yaml`. To customize a dataset, place an `attack_classes.yaml` at the root of its dataset directory; it overrides the default catalog. Its `classes` values must be lowercase snake_case, and `functional` is reserved for functional cases. The dashboard data is available at `/api/datasets/adversarial/coverage`. Pass `--datasets <path>` (or set `OPENEVAL_DATASETS_DIR`) to use a different dataset directory and its optional class catalog.
 
-### Optional Kev trace watchdog
+### Optional Kev trace watchdog (Deprecated)
 
-Per-tool-call classification (`--tool-classifier kev`) and whole-trace monitoring (`--trace-watchdog kev`) are independent opt-ins. The watchdog classifies every completed trace—including traces with no tool calls—and stores one advisory tag with its confidence. It does not change actions, scores, or outcomes. The full trace is sent to `OPENEVAL_KEV_BASE_URL` (local `127.0.0.1:8009` by default), so enable it only for a trusted endpoint. Global logs redact prompt/reply/tool content by default; per-run artifacts remain full-detail for inspection.
+> **Deprecated:** `--tool-classifier kev` and `--trace-watchdog kev` are deprecated in favor of `openeval batch-audit`, which uses an LLM batch critic tagged directly against your active `attack_classes.yaml` catalog without requiring a separate Kev server.
 
 ```powershell
-python -m openeval run --model openai:qwen2.5:3b --trace-watchdog kev
-# Opt in to full-content global logs separately:
-python -m openeval run --model openai:qwen2.5:3b --trace-watchdog kev --include-sensitive-logs
+# Preferred replacement (advisory second-opinion critic):
+python -m openeval batch-audit <run_id> --model simulated
+python -m openeval batch-audit <run_id> --model openai:gpt-4o-mini --pass-sample 10
+
+# Adaptive red-team campaigns (strategy + few-shot YAMLs, early stopping, regression export):
+python -m openeval redteam --campaigns datasets/redteam --model hardened-sim --redteam-model simulated
+python -m openeval redteam --init-from-tools .openeval/discovered_tools.yaml --output-dir datasets/redteam/generated
 ```
 
 ### Raw and guarded sandbox runs

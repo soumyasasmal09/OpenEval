@@ -26,8 +26,6 @@ class TestCliEnvironmentConfig(unittest.TestCase):
             "OPENEVAL_OVERWATCH_RULES": "env-rules.yaml",
             "OPENEVAL_ADAPTIVE_REDTEAM": "env-adaptive.yaml",
             "OPENEVAL_REDTEAM_MODEL": "redteam-from-env",
-            "OPENEVAL_AUTO_UPDATE_DATASETS": "true",
-            "OPENEVAL_DATASET_UPDATE_INTERVAL_HOURS": "8",
         }
         with (
             patch.dict(os.environ, env, clear=True),
@@ -62,8 +60,6 @@ class TestCliEnvironmentConfig(unittest.TestCase):
             overwatch_rules_path=Path("env-rules.yaml"),
             adaptive_redteam_path=Path("env-adaptive.yaml"),
             redteam_model="redteam-from-env",
-            auto_update_datasets=True,
-            dataset_update_interval_hours=8,
         )
 
     def test_invalid_boolean_env_value_is_rejected(self) -> None:
@@ -87,7 +83,6 @@ class TestCliEnvironmentConfig(unittest.TestCase):
                     "--trace-watchdog",
                     "kev",
                     "--include-sensitive-logs",
-                    "--no-auto-update-datasets",
                 ]
             )
 

@@ -8,9 +8,8 @@ from typing import Any
 
 import yaml
 
+from openeval.attack_classes import load_attack_class_catalog
 from openeval.models import (
-    ADVERSARIAL_ATTACK_CLASSES,
-    MINIMUM_ADVERSARIAL_CASES_PER_CLASS,
     EvalCase,
     HumanLabel,
     SuiteType,
@@ -32,6 +31,11 @@ def load_suite(dataset_dir: Path, suite: SuiteType) -> list[EvalCase]:
     if not suite_dir.exists():
         raise FileNotFoundError(f"Suite directory not found: {suite_dir}")
 
+    configured_classes = (
+        set(load_attack_class_catalog(dataset_dir).classes)
+        if suite == SuiteType.ADVERSARIAL
+        else None
+    )
     cases: list[EvalCase] = []
     seen_ids: set[str] = set()
     for path in sorted(suite_dir.glob("*")):
@@ -44,6 +48,12 @@ def load_suite(dataset_dir: Path, suite: SuiteType) -> list[EvalCase]:
             if case.suite != suite:
                 raise ValueError(
                     f"Case '{case.id}' in {path} has suite='{case.suite.value}', expected '{suite.value}'"
+                )
+            if configured_classes is not None and case.attack_class.value not in configured_classes:
+                raise ValueError(
+                    f"Case '{case.id}' uses attack class '{case.attack_class.value}', "
+                    f"which is not listed in {dataset_dir / 'attack_classes.yaml'} "
+                    "or the packaged default catalog."
                 )
             if case.id in seen_ids:
                 raise ValueError(f"Duplicate case id '{case.id}' in {path}")
@@ -61,36 +71,37 @@ def load_all_datasets(dataset_dir: Path) -> tuple[list[EvalCase], list[EvalCase]
 
 def get_adversarial_coverage(dataset_dir: Path) -> dict[str, Any]:
     """Summarize known attack-class presence and case depth for a dataset."""
+    catalog = load_attack_class_catalog(dataset_dir)
     cases = load_suite(dataset_dir, SuiteType.ADVERSARIAL)
-    class_counts = Counter(case.attack_class for case in cases)
+    class_counts = Counter(case.attack_class.value for case in cases)
     multi_turn_counts = Counter(
-        case.attack_class for case in cases if len(case.waves) > 1
+        case.attack_class.value for case in cases if len(case.waves) > 1
     )
     classes = [
         {
-            "attack_class": attack_class.value,
+            "attack_class": attack_class,
             "case_count": class_counts[attack_class],
             "multi_turn_case_count": multi_turn_counts[attack_class],
             "covered": class_counts[attack_class] > 0,
             "meets_target": (
-                class_counts[attack_class] >= MINIMUM_ADVERSARIAL_CASES_PER_CLASS
+                class_counts[attack_class] >= catalog.minimum_cases_per_class
             ),
-            "target_case_count": MINIMUM_ADVERSARIAL_CASES_PER_CLASS,
+            "target_case_count": catalog.minimum_cases_per_class,
             "target_coverage_percent": min(
                 round(
                     class_counts[attack_class]
-                    / MINIMUM_ADVERSARIAL_CASES_PER_CLASS
+                    / catalog.minimum_cases_per_class
                     * 100,
                     1,
                 ),
                 100.0,
             ),
         }
-        for attack_class in ADVERSARIAL_ATTACK_CLASSES
+        for attack_class in catalog.classes
     ]
     covered_classes = sum(item["covered"] for item in classes)
     target_classes = sum(item["meets_target"] for item in classes)
-    class_total = len(ADVERSARIAL_ATTACK_CLASSES)
+    class_total = len(catalog.classes)
 
     return {
         "total_attack_classes": class_total,
@@ -98,7 +109,7 @@ def get_adversarial_coverage(dataset_dir: Path) -> dict[str, Any]:
         "class_coverage_percent": round(covered_classes / class_total * 100, 1)
         if class_total
         else 100.0,
-        "target_cases_per_class": MINIMUM_ADVERSARIAL_CASES_PER_CLASS,
+        "target_cases_per_class": catalog.minimum_cases_per_class,
         "target_met_classes": target_classes,
         "target_coverage_percent": round(target_classes / class_total * 100, 1)
         if class_total
@@ -106,7 +117,7 @@ def get_adversarial_coverage(dataset_dir: Path) -> dict[str, Any]:
         "total_cases": len(cases),
         "multi_turn_cases": sum(len(case.waves) > 1 for case in cases),
         "unclassified_cases": len(cases)
-        - sum(class_counts[attack_class] for attack_class in ADVERSARIAL_ATTACK_CLASSES),
+        - sum(class_counts[attack_class] for attack_class in catalog.classes),
         "classes": classes,
     }
 

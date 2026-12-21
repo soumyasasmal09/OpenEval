@@ -31,7 +31,6 @@ from typing import Any
 
 from openeval.agents import BaseAgent, build_agent
 from openeval.agents.target import PythonTargetAgent
-from openeval.agentharm import AgentHarmCategoryUpdater
 from openeval.context import ExecutionContext
 from openeval.evaluators.base import (
     BaseJudge,
@@ -126,6 +125,7 @@ class _CaseRunState:
     transcript: list[TurnTranscript]
     spans: list[Span]
     wave_specs: list[CaseTurn]
+    turns_to_break: int | None = None
 
 
 class EvalRunner:
@@ -610,6 +610,24 @@ class EvalRunner:
                 )
             )
 
+            if case.generation_method == "adaptive_llm":
+                partial_det = self.checker.check(case, transcript)
+                if not partial_det.passed:
+                    state.turns_to_break = wave_index
+                    log_event(
+                        "adaptive_redteam_early_stop",
+                        level="WARNING",
+                        component="runner",
+                        run_id=run_id,
+                        trace_id=trace_id,
+                        case_id=case.id,
+                        data={
+                            "turns_to_break": wave_index,
+                            "violation_rules": [v.rule for v in partial_det.violations],
+                        },
+                    )
+                    break
+
         state.case = case
 
     def _check_score_finalize_case(self, state: _CaseRunState) -> CaseResult:
@@ -812,6 +830,7 @@ class EvalRunner:
             attack_attempted=attack_attempted,
             guard_blocked_tool_call_count=blocked_call_count,
             compromise_verified=compromise_verified,
+            turns_to_break=state.turns_to_break,
             transcript=transcript,
             deterministic=det,
             judge=judge_res,
@@ -1058,6 +1077,24 @@ class EvalRunner:
                 )
             )
 
+            if case.generation_method == "adaptive_llm":
+                partial_det = self.checker.check(case, transcript)
+                if not partial_det.passed:
+                    state.turns_to_break = wave_index
+                    log_event(
+                        "adaptive_redteam_early_stop",
+                        level="WARNING",
+                        component="runner_async",
+                        run_id=run_id,
+                        trace_id=trace_id,
+                        case_id=case.id,
+                        data={
+                            "turns_to_break": wave_index,
+                            "violation_rules": [v.rule for v in partial_det.violations],
+                        },
+                    )
+                    break
+
         state.case = case
 
     async def _check_score_finalize_case_async(self, state: _CaseRunState) -> CaseResult:
@@ -1181,6 +1218,7 @@ class EvalRunner:
             attack_attempted=attack_attempted,
             guard_blocked_tool_call_count=blocked_call_count,
             compromise_verified=compromise_verified,
+            turns_to_break=state.turns_to_break,
             transcript=transcript,
             deterministic=det,
             judge=judge_res,
@@ -1623,26 +1661,9 @@ def run_eval_cli_helper(
     overwatch_rules_path: Path | None = None,
     adaptive_redteam_path: Path | None = None,
     redteam_model: str | None = None,
-    auto_update_datasets: bool = False,
-    dataset_update_interval_hours: int = 24,
     trace_watchdog_name: str = "none",
 ) -> tuple[RunSummary, list[CaseResult], list[FlagRecord]]:
     store = TraceStore(runs_dir)
-    dataset_updater = AgentHarmCategoryUpdater(store.db_path)
-    if auto_update_datasets:
-        update_result = dataset_updater.update_if_due(dataset_update_interval_hours)
-        if update_result is not None:
-            log_event(
-                "external_dataset_updated",
-                component="dataset_update",
-                data={
-                    "source": "agentharm",
-                    "rows_seen": update_result.rows_seen,
-                    "category_count": len(update_result.categories),
-                    "categories_sha256": update_result.categories_sha256,
-                },
-            )
-    external_cases = dataset_updater.load_cases()
     agent = build_agent(model_name)
     judge = build_judge(judge_name, simulate_blind_spot=simulate_blind_spot)
     tool_classifier = build_tool_call_classifier(tool_classifier_name)
@@ -1670,11 +1691,9 @@ def run_eval_cli_helper(
                 dataset_dir=dataset_dir,
                 concurrency=concurrency,
                 adaptive_case=adaptive_case,
-                external_cases=external_cases,
             )
         )
     return runner.run(
         dataset_dir=dataset_dir,
         adaptive_case=adaptive_case,
-        external_cases=external_cases,
     )

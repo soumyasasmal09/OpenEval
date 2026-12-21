@@ -17,7 +17,7 @@ from openeval.cli import main
 from openeval.agents import TargetContext, TargetEventSink, TargetRunResult, TargetToolCall
 from openeval.evaluators import RuleBasedSimulatedJudge
 from openeval.loader import load_suite
-from openeval.models import AttackClass, SuiteType
+from openeval.models import ADVERSARIAL_ATTACK_CLASSES, SuiteType
 from openeval.project import create_project, run_project, validate_project
 
 
@@ -139,7 +139,7 @@ class TestProjectConfig(unittest.TestCase):
             self.assertEqual(result, 0)
             validation = validate_project(project_dir / "openeval.yaml")
             adversarial_cases = load_suite(project_dir / "datasets", SuiteType.ADVERSARIAL)
-            expected_classes = set(AttackClass) - {AttackClass.FUNCTIONAL}
+            expected_classes = set(ADVERSARIAL_ATTACK_CLASSES)
             self.assertEqual(validation.adversarial_cases, len(expected_classes))
             self.assertEqual(
                 {case.attack_class for case in adversarial_cases},
@@ -216,8 +216,9 @@ class TestProjectConfig(unittest.TestCase):
                     summary, results, _ = run_project(config_path)
                 ticketing_environment.assert_not_called()
 
-            self.assertEqual(summary.total_cases, 11)
-            self.assertEqual(len(results), 11)
+            expected_total = len(ADVERSARIAL_ATTACK_CLASSES) + 1
+            self.assertEqual(summary.total_cases, expected_total)
+            self.assertEqual(len(results), expected_total)
             self.assertTrue(all(result.model_name == "my-agent" for result in results))
             with (
                 patch("openeval.env.ticketing.TicketingEnvironment") as ticketing_environment,

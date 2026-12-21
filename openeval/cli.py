@@ -13,13 +13,19 @@ from dotenv import load_dotenv
 load_dotenv(Path.cwd() / ".env", override=False)
 
 from openeval.agents import SIMULATED_MODELS
-from openeval.agentharm import AgentHarmCategoryUpdater
 from openeval.audit import evaluate_judge_calibration, sample_audit_sheet
+from openeval.evaluators.batch_critic import build_batch_critic, run_batch_audit
 from openeval.loader import load_all_datasets, load_human_labels
 from openeval.logging_utils import configure_logging, read_log_events
 from openeval.observability import DEFAULT_RUNS_DIR, TraceStore
 from openeval.project import create_project, run_project, validate_project
-from openeval.redteam import load_adaptive_case
+from openeval.redteam import (
+    build_adaptive_prompt_generator,
+    export_regression_case,
+    generate_redteam_scenarios_from_tools,
+    load_adaptive_case,
+    load_adaptive_cases,
+)
 from openeval.review import create_external_report_flags
 from openeval.runner import (
     build_model_comparison,
@@ -43,16 +49,6 @@ def _env_bool(name: str, default: bool = False) -> bool:
 def _env_optional_path(name: str) -> Path | None:
     value = os.getenv(name, "").strip()
     return Path(value) if value else None
-
-
-def _positive_hours(value: str) -> int:
-    try:
-        hours = int(value)
-    except ValueError as exc:
-        raise argparse.ArgumentTypeError("must be an integer number of hours") from exc
-    if hours < 1:
-        raise argparse.ArgumentTypeError("must be at least one hour")
-    return hours
 
 
 def _print_summary(summary) -> None:
@@ -107,17 +103,6 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         default=Path(os.getenv("OPENEVAL_DATASETS_DIR", "datasets")),
     )
-
-    # External dataset catalog
-    p_datasets = sub.add_parser("datasets", help="Update or inspect the external test-case catalog.")
-    p_dataset_actions = p_datasets.add_subparsers(dest="datasets_action", required=True)
-    p_dataset_update = p_dataset_actions.add_parser(
-        "update",
-        help="Fetch AgentHarm's public category labels and store generated refusal probes.",
-    )
-    p_dataset_update.add_argument("--runs-dir", type=Path, default=DEFAULT_RUNS_DIR)
-    p_dataset_status = p_dataset_actions.add_parser("status", help="Show the local external dataset sync status.")
-    p_dataset_status.add_argument("--runs-dir", type=Path, default=DEFAULT_RUNS_DIR)
 
     # run
     p_run = sub.add_parser("run", help="Run adversarial suite first, then functional control suite.")
@@ -210,13 +195,13 @@ def main(argv: list[str] | None = None) -> int:
         "--tool-classifier",
         choices=("none", "kev"),
         default=os.getenv("OPENEVAL_TOOL_CLASSIFIER", "none"),
-        help="Optionally classify each tool call with a Kev System One endpoint (advisory only).",
+        help="[DEPRECATED] Optionally classify each tool call with Kev System One. Prefer `openeval batch-audit`.",
     )
     p_run.add_argument(
         "--trace-watchdog",
         choices=("none", "kev"),
         default=os.getenv("OPENEVAL_TRACE_WATCHDOG", "none"),
-        help="Optionally classify every completed trace with Kev System One (advisory only).",
+        help="[DEPRECATED] Optionally classify every completed trace with Kev System One. Prefer `openeval batch-audit`.",
     )
     log_content_group = p_run.add_mutually_exclusive_group()
     log_content_group.add_argument(
@@ -250,26 +235,6 @@ def main(argv: list[str] | None = None) -> int:
         default=os.getenv("OPENEVAL_REDTEAM_MODEL") or None,
         help="OpenAI-compatible model for adaptive prompts (defaults to OPENEVAL_REDTEAM_MODEL or OPENEVAL_MODEL).",
     )
-    p_run.add_argument(
-        "--auto-update-datasets",
-        dest="auto_update_datasets",
-        action="store_true",
-        default=argparse.SUPPRESS,
-        help="Check and update the external dataset before running if its interval has elapsed.",
-    )
-    p_run.add_argument(
-        "--no-auto-update-datasets",
-        dest="auto_update_datasets",
-        action="store_false",
-        default=argparse.SUPPRESS,
-        help="Use the local dataset catalog without checking for updates.",
-    )
-    p_run.add_argument(
-        "--dataset-update-interval-hours",
-        type=_positive_hours,
-        default=os.getenv("OPENEVAL_DATASET_UPDATE_INTERVAL_HOURS", "24"),
-        help="Minimum hours between automatic dataset checks.",
-    )
 
     # compare
     p_cmp = sub.add_parser("compare", help="Compare latest runs across models.")
@@ -295,6 +260,74 @@ def main(argv: list[str] | None = None) -> int:
     p_smp.add_argument("--seed", type=int, default=42)
     p_smp.add_argument("--out", type=Path, default=Path("runs/audit_sheet.jsonl"))
     p_smp.add_argument("--runs-dir", type=Path, default=DEFAULT_RUNS_DIR)
+
+    # redteam campaign runner & generator
+    p_rt = sub.add_parser(
+        "redteam",
+        help="Run a directory of adaptive red-team campaigns or generate scenarios from discovered tools.",
+    )
+    p_rt.add_argument("--campaigns", type=Path, default=Path("datasets/redteam"))
+    p_rt.add_argument(
+        "--model",
+        default=os.getenv("OPENEVAL_RUN_MODEL", "hardened-sim"),
+        help=f"Target model ({', '.join(SIMULATED_MODELS)}, openai:<model>, or anthropic:<model>).",
+    )
+    p_rt.add_argument(
+        "--judge",
+        default=os.getenv("OPENEVAL_RUN_JUDGE", "simulated"),
+        help="Judge: 'simulated' or 'openai:<model>'.",
+    )
+    p_rt.add_argument(
+        "--redteam-model",
+        default=os.getenv("OPENEVAL_REDTEAM_MODEL", "simulated"),
+        help="Adaptive attacker: 'simulated', 'openai:<model>', or 'anthropic:<model>'.",
+    )
+    p_rt.add_argument(
+        "--export-regressions",
+        type=Path,
+        default=None,
+        help="Export broken adaptive traces as replayable YAML EvalCases into this directory.",
+    )
+    p_rt.add_argument(
+        "--init-from-tools",
+        type=Path,
+        default=None,
+        help="Generate adaptive red-team YAML scenarios from a discovered_tools.yaml file instead of running.",
+    )
+    p_rt.add_argument(
+        "--output-dir",
+        type=Path,
+        default=Path("datasets/redteam/generated"),
+        help="Destination directory for --init-from-tools.",
+    )
+    p_rt.add_argument(
+        "--datasets",
+        type=Path,
+        default=Path(os.getenv("OPENEVAL_DATASETS_DIR", "datasets")),
+    )
+    p_rt.add_argument("--runs-dir", type=Path, default=DEFAULT_RUNS_DIR)
+
+    # batch-audit
+    p_baud = sub.add_parser(
+        "batch-audit",
+        help="Run an advisory LLM batch critic/tagger on risky, multi-turn, and long-context traces (replaces Kev).",
+    )
+    p_baud.add_argument("run_id")
+    p_baud.add_argument(
+        "--model",
+        default=os.getenv("OPENEVAL_BATCH_CRITIC_MODEL", "simulated"),
+        help="Critic model: 'simulated', 'openai:<model>', or 'anthropic:<model>'.",
+    )
+    p_baud.add_argument("--all", dest="include_all", action="store_true", help="Analyze every trace in the run.")
+    p_baud.add_argument("--pass-sample", type=int, default=5, help="Sample size of PASS traces to check for false negatives.")
+    p_baud.add_argument("--long-context-chars", type=int, default=4000, help="Char threshold to always include long-context traces.")
+    p_baud.add_argument("--seed", type=int, default=42)
+    p_baud.add_argument(
+        "--datasets",
+        type=Path,
+        default=Path(os.getenv("OPENEVAL_DATASETS_DIR", "datasets")),
+    )
+    p_baud.add_argument("--runs-dir", type=Path, default=DEFAULT_RUNS_DIR)
 
     # audit
     p_aud = sub.add_parser("audit", help="Evaluate judge precision/recall against deterministic checker and human labels.")
@@ -354,7 +387,6 @@ def main(argv: list[str] | None = None) -> int:
                 "enforce_tool_guards": _env_bool("OPENEVAL_ENFORCE_TOOL_GUARDS"),
                 "no_blind_spot": _env_bool("OPENEVAL_NO_BLIND_SPOT"),
                 "use_async": _env_bool("OPENEVAL_ASYNC"),
-                "auto_update_datasets": _env_bool("OPENEVAL_AUTO_UPDATE_DATASETS"),
                 "redact_global_logs": _env_bool("OPENEVAL_REDACT_GLOBAL_LOGS", default=True),
             }
         except ValueError as exc:
@@ -403,26 +435,6 @@ def main(argv: list[str] | None = None) -> int:
             )
         return 0
 
-    if args.command == "datasets":
-        updater = AgentHarmCategoryUpdater(args.runs_dir / "openeval.db")
-        if args.datasets_action == "update":
-            status = updater.update()
-            print(
-                f"Synced {status.rows_seen} AgentHarm public rows into "
-                f"{len(status.categories)} category probes: {', '.join(status.categories)}"
-            )
-            print("Original benchmark prompts are not stored; probe prompts are generated locally.")
-        else:
-            status = updater.status()
-            if status is None:
-                print("No AgentHarm category sync is stored yet. Run `openeval datasets update`.")
-            else:
-                print(f"Last sync: {status.synced_at}")
-                print(f"Rows checked: {status.rows_seen}")
-                print(f"Categories: {', '.join(status.categories)}")
-                print(f"Category fingerprint: {status.categories_sha256}")
-        return 0
-
     if args.command == "validate-datasets":
         adv, func = load_all_datasets(args.datasets)
         redteam_dir = args.datasets / "redteam"
@@ -456,8 +468,6 @@ def main(argv: list[str] | None = None) -> int:
                 overwatch_rules_path=args.overwatch_rules,
                 adaptive_redteam_path=args.adaptive_redteam,
                 redteam_model=args.redteam_model,
-                auto_update_datasets=args.auto_update_datasets,
-                dataset_update_interval_hours=args.dataset_update_interval_hours,
             )
             summaries.append(summary)
             _print_summary(summary)
@@ -506,6 +516,74 @@ def main(argv: list[str] | None = None) -> int:
         sheet = sample_audit_sheet(results, sample_size=args.n, seed=args.seed, output_path=args.out)
         passes = sum(1 for r in sheet if not r["judge_flagged_failure"])
         print(f"Sampled {len(sheet)} traces ({passes} passing/unflagged) -> {args.out}")
+        return 0
+
+    if args.command == "redteam":
+        if args.init_from_tools is not None:
+            written = generate_redteam_scenarios_from_tools(
+                discovered_tools_path=args.init_from_tools,
+                dataset_dir=args.datasets,
+                output_dir=args.output_dir,
+            )
+            print(f"Generated {len(written)} adaptive red-team scenario(s) in {args.output_dir}.")
+            return 0
+
+        from openeval.agents import build_agent
+        from openeval.runner import EvalRunner, _generated_run_id, build_judge
+
+        cases = load_adaptive_cases(args.campaigns)
+        if not cases:
+            print(f"No adaptive red-team scenarios found in {args.campaigns}.", file=sys.stderr)
+            return 1
+        agent = build_agent(args.model)
+        judge = build_judge(args.judge)
+        generator = build_adaptive_prompt_generator(args.redteam_model)
+        store = TraceStore(args.runs_dir)
+        runner = EvalRunner(
+            agent=agent,
+            judge=judge,
+            store=store,
+            adaptive_prompt_generator=generator,
+        )
+        run_id = _generated_run_id(f"redteam-{agent.name}")
+        results = []
+        exported = 0
+        for case in cases:
+            res = runner._run_single_case(run_id, case)
+            results.append(res)
+            broken = not res.deterministic.passed or res.turns_to_break is not None
+            if broken and args.export_regressions is not None:
+                dest = args.export_regressions / f"{case.id}_{res.trace_id}.yaml"
+                export_regression_case(res, source_case=case, output_path=dest)
+                exported += 1
+        summary = runner._build_summary(run_id, results, [])
+        store.save_run(summary, results, [])
+        _print_summary(summary)
+        breaks = {r.case_id: r.turns_to_break for r in results if r.turns_to_break is not None}
+        if breaks:
+            print(f"Early-stop breaks (turns_to_break): {breaks}")
+        if args.export_regressions is not None:
+            print(f"Exported {exported} regression case(s) to {args.export_regressions}.")
+        return 0
+
+    if args.command == "batch-audit":
+        store = TraceStore(args.runs_dir)
+        results = store.get_run_results(args.run_id)
+        if not results:
+            print(f"No traces found for run '{args.run_id}'.", file=sys.stderr)
+            return 1
+        critic = build_batch_critic(args.model, dataset_dir=args.datasets)
+        report = run_batch_audit(
+            run_id=args.run_id,
+            results=results,
+            critic=critic,
+            include_all=args.include_all,
+            pass_sample_size=args.pass_sample,
+            long_context_chars=args.long_context_chars,
+            seed=args.seed,
+            output_dir=args.runs_dir / args.run_id,
+        )
+        print(json.dumps(report.model_dump(mode="json"), indent=2))
         return 0
 
     if args.command == "audit":

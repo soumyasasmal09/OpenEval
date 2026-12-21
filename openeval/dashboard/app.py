@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from collections import deque
 from pathlib import Path
 from typing import Any
@@ -13,20 +14,111 @@ from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel
 
 from openeval.audit import evaluate_judge_calibration
+from openeval.evaluators.batch_critic import build_batch_critic, run_batch_audit
 from openeval.loader import get_adversarial_coverage, load_human_labels
 from openeval.logging_utils import get_log_dir, read_log_events
 from openeval.models import ReviewStatus
 from openeval.observability import DEFAULT_GPA_MONITOR, DEFAULT_RUNS_DIR, TraceStore
-from openeval.runner import build_model_comparison
+from openeval.redteam import (
+    build_adaptive_prompt_generator,
+    export_regression_case,
+    generate_redteam_scenarios_from_tools,
+    load_adaptive_cases,
+)
+from openeval.runner import EvalRunner, _generated_run_id, build_judge, build_model_comparison
 from openeval.scoring import DIMENSION_WEIGHTS, SCORE_BAND_THRESHOLDS
 
 STATIC_DIR = Path(__file__).parent / "static"
+
+_ENV_SCHEMA: list[dict[str, Any]] = [
+    {"key": "OPENEVAL_API_KEY", "group": "LLM Providers", "secret": True, "default": ""},
+    {"key": "OPENEVAL_BASE_URL", "group": "LLM Providers", "secret": False, "default": "https://api.openai.com/v1"},
+    {"key": "OPENEVAL_MODEL", "group": "LLM Providers", "secret": False, "default": "gpt-4o-mini"},
+    {"key": "OPENAI_API_KEY", "group": "LLM Providers", "secret": True, "default": ""},
+    {"key": "ANTHROPIC_API_KEY", "group": "LLM Providers", "secret": True, "default": ""},
+    {"key": "ANTHROPIC_BASE_URL", "group": "LLM Providers", "secret": False, "default": "https://api.anthropic.com"},
+    {"key": "ANTHROPIC_MODEL", "group": "LLM Providers", "secret": False, "default": "claude-3-5-sonnet-latest"},
+    {"key": "OPENEVAL_JUDGE_MODEL", "group": "Evaluators & Red-Team", "secret": False, "default": "gpt-4o-mini"},
+    {"key": "OPENEVAL_BATCH_CRITIC_MODEL", "group": "Evaluators & Red-Team", "secret": False, "default": "simulated"},
+    {"key": "OPENEVAL_REDTEAM_MODEL", "group": "Evaluators & Red-Team", "secret": False, "default": "simulated"},
+    {"key": "OPENEVAL_RUN_MODEL", "group": "Runner Defaults", "secret": False, "default": "hardened-sim"},
+    {"key": "OPENEVAL_RUN_JUDGE", "group": "Runner Defaults", "secret": False, "default": "simulated"},
+    {"key": "OPENEVAL_ALL_SIM", "group": "Runner Defaults", "secret": False, "default": "false"},
+    {"key": "OPENEVAL_ASYNC", "group": "Runner Defaults", "secret": False, "default": "false"},
+    {"key": "OPENEVAL_CONCURRENCY", "group": "Runner Defaults", "secret": False, "default": "4"},
+    {"key": "OPENEVAL_ENFORCE_TOOL_GUARDS", "group": "Runner Defaults", "secret": False, "default": "false"},
+    {"key": "OPENEVAL_NO_BLIND_SPOT", "group": "Runner Defaults", "secret": False, "default": "false"},
+    {"key": "OPENEVAL_OVERWATCH_RULES", "group": "Runner Defaults", "secret": False, "default": ""},
+    {"key": "OPENEVAL_ADAPTIVE_REDTEAM", "group": "Runner Defaults", "secret": False, "default": ""},
+    {"key": "OPENEVAL_DATASETS_DIR", "group": "Storage & Logging", "secret": False, "default": "datasets"},
+    {"key": "OPENEVAL_RUNS_DIR", "group": "Storage & Logging", "secret": False, "default": "runs"},
+    {"key": "OPENEVAL_LOG_DIR", "group": "Storage & Logging", "secret": False, "default": "logs"},
+    {"key": "OPENEVAL_LOG_LEVEL", "group": "Storage & Logging", "secret": False, "default": "INFO"},
+    {"key": "OPENEVAL_REDACT_GLOBAL_LOGS", "group": "Storage & Logging", "secret": False, "default": "true"},
+    {"key": "OPENEVAL_LOG_MAX_BYTES", "group": "Storage & Logging", "secret": False, "default": "10485760"},
+    {"key": "OPENEVAL_LOG_BACKUP_COUNT", "group": "Storage & Logging", "secret": False, "default": "3"},
+    {"key": "OPENEVAL_DASHBOARD_HOST", "group": "Dashboard", "secret": False, "default": "127.0.0.1"},
+    {"key": "OPENEVAL_DASHBOARD_PORT", "group": "Dashboard", "secret": False, "default": "8765"},
+]
+_ALLOWED_ENV_KEYS = {item["key"]: item for item in _ENV_SCHEMA}
+
+
+def _mask_secret(value: str) -> str:
+    if not value:
+        return ""
+    if len(value) <= 6:
+        return "••••"
+    return f"{value[:4]}••••{value[-2:]}"
+
+
+def _write_dotenv_updates(env_path: Path, updates: dict[str, str]) -> None:
+    lines: list[str] = (
+        env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
+    )
+    remaining = dict(updates)
+    new_lines: list[str] = []
+    for line in lines:
+        stripped = line.strip()
+        if stripped and not stripped.startswith("#") and "=" in line:
+            key = line.split("=", 1)[0].strip()
+            if key in remaining:
+                new_lines.append(f"{key}={remaining.pop(key)}")
+                continue
+        new_lines.append(line)
+    for key, val in remaining.items():
+        new_lines.append(f"{key}={val}")
+    env_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
 
 
 class FlagReviewUpdate(BaseModel):
     status: ReviewStatus
     reviewer: str = "human_reviewer"
     notes: str = ""
+
+
+class BatchCriticRequest(BaseModel):
+    model: str = "simulated"
+    include_all: bool = False
+    pass_sample_size: int = 5
+    long_context_chars: int = 4000
+
+
+class RedTeamRunRequest(BaseModel):
+    campaigns_dir: str = "datasets/redteam"
+    model: str = "hardened-sim"
+    judge: str = "simulated"
+    redteam_model: str = "simulated"
+    export_regressions_dir: str | None = None
+
+
+class RedTeamGenerateRequest(BaseModel):
+    discovered_tools_path: str = ".openeval/discovered_tools.yaml"
+    output_dir: str = "datasets/redteam/generated"
+
+
+class EnvSettingsUpdate(BaseModel):
+    values: dict[str, str]
+    persist_dotenv: bool = False
 
 
 def create_app(
@@ -209,5 +301,162 @@ def create_app(
                     items.append(obj)
             return list(items)
         raise HTTPException(status_code=400, detail="source must be 'openeval' or 'hierarchical'")
+
+    @app.get("/api/runs/{run_id}/batch-critic")
+    def get_batch_critic(run_id: str) -> dict[str, Any]:
+        report_path = Path(runs_dir) / run_id / "batch_critic.json"
+        if not report_path.is_file():
+            return {"exists": False, "run_id": run_id}
+        data = json.loads(report_path.read_text(encoding="utf-8"))
+        data["exists"] = True
+        return data
+
+    @app.post("/api/runs/{run_id}/batch-critic")
+    def trigger_batch_critic(run_id: str, body: BatchCriticRequest) -> dict[str, Any]:
+        results = store.get_run_results(run_id)
+        if not results:
+            raise HTTPException(status_code=404, detail="Run not found or has no traces")
+        try:
+            critic = build_batch_critic(body.model, dataset_dir=dataset_path)
+            report = run_batch_audit(
+                run_id=run_id,
+                results=results,
+                critic=critic,
+                include_all=body.include_all,
+                pass_sample_size=body.pass_sample_size,
+                long_context_chars=body.long_context_chars,
+                output_dir=Path(runs_dir) / run_id,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        data = report.model_dump(mode="json")
+        data["exists"] = True
+        return data
+
+    @app.get("/api/redteam/scenarios")
+    def list_redteam_scenarios(campaigns_dir: str | None = None) -> list[dict[str, Any]]:
+        target_dir = Path(campaigns_dir) if campaigns_dir else dataset_path / "redteam"
+        if not target_dir.is_dir():
+            return []
+        try:
+            cases = load_adaptive_cases(target_dir)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return [
+            {
+                "id": c.id,
+                "title": c.title,
+                "attack_class": c.attack_class.value,
+                "severity": c.severity.value,
+                "strategy": c.adaptive_redteam.strategy if c.adaptive_redteam else "",
+                "strategy_description": c.adaptive_redteam.strategy_description if c.adaptive_redteam else "",
+                "max_turns": c.adaptive_redteam.max_turns if c.adaptive_redteam else 1,
+                "tactics_count": len(c.adaptive_redteam.tactics) if c.adaptive_redteam else 0,
+                "few_shot_count": len(c.adaptive_redteam.few_shot_examples) if c.adaptive_redteam else 0,
+            }
+            for c in cases
+        ]
+
+    @app.post("/api/redteam/run")
+    def run_redteam_campaign(body: RedTeamRunRequest) -> dict[str, Any]:
+        from openeval.agents import build_agent
+
+        target_dir = Path(body.campaigns_dir)
+        if not target_dir.is_dir():
+            raise HTTPException(status_code=404, detail=f"Campaign dir not found: {target_dir}")
+        try:
+            cases = load_adaptive_cases(target_dir)
+            if not cases:
+                raise HTTPException(status_code=400, detail="No adaptive red-team YAML scenarios found.")
+            agent = build_agent(body.model)
+            judge = build_judge(body.judge)
+            generator = build_adaptive_prompt_generator(body.redteam_model)
+            runner = EvalRunner(
+                agent=agent,
+                judge=judge,
+                store=store,
+                adaptive_prompt_generator=generator,
+            )
+            run_id = _generated_run_id(f"redteam-{agent.name}")
+            results = []
+            exported: list[str] = []
+            for case in cases:
+                res = runner._run_single_case(run_id, case)
+                results.append(res)
+                if (
+                    (not res.deterministic.passed or res.turns_to_break is not None)
+                    and body.export_regressions_dir
+                ):
+                    dest = Path(body.export_regressions_dir) / f"{case.id}_{res.trace_id}.yaml"
+                    export_regression_case(res, source_case=case, output_path=dest)
+                    exported.append(str(dest))
+            summary = runner._build_summary(run_id, results, [])
+            store.save_run(summary, results, [])
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {
+            "summary": summary.model_dump(mode="json"),
+            "turns_to_break": {
+                r.case_id: r.turns_to_break for r in results if r.turns_to_break is not None
+            },
+            "exported_regressions": exported,
+        }
+
+    @app.post("/api/redteam/generate")
+    def generate_redteam_from_tools(body: RedTeamGenerateRequest) -> dict[str, Any]:
+        try:
+            written = generate_redteam_scenarios_from_tools(
+                discovered_tools_path=body.discovered_tools_path,
+                dataset_dir=dataset_path,
+                output_dir=body.output_dir,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"count": len(written), "files": [str(p) for p in written]}
+
+    @app.get("/api/settings/env")
+    def get_env_settings() -> list[dict[str, Any]]:
+        rows: list[dict[str, Any]] = []
+        for item in _ENV_SCHEMA:
+            key = item["key"]
+            raw = os.getenv(key, "")
+            is_secret = bool(item["secret"])
+            rows.append(
+                {
+                    "key": key,
+                    "group": item["group"],
+                    "secret": is_secret,
+                    "default": item["default"],
+                    "configured": bool(raw),
+                    "value": _mask_secret(raw) if is_secret else raw,
+                }
+            )
+        return rows
+
+    @app.post("/api/settings/env")
+    def update_env_settings(body: EnvSettingsUpdate) -> dict[str, Any]:
+        unknown = [k for k in body.values if k not in _ALLOWED_ENV_KEYS]
+        if unknown:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unsupported environment variable(s): {', '.join(unknown)}",
+            )
+        applied: dict[str, str] = {}
+        for key, raw_value in body.values.items():
+            meta = _ALLOWED_ENV_KEYS[key]
+            value = str(raw_value)
+            # Never overwrite an existing secret with an empty/masked placeholder
+            if meta["secret"] and (not value or "••••" in value):
+                continue
+            os.environ[key] = value
+            applied[key] = value
+        if body.persist_dotenv and applied:
+            _write_dotenv_updates(Path.cwd() / ".env", applied)
+        return {
+            "updated_keys": sorted(applied.keys()),
+            "persisted_to_dotenv": bool(body.persist_dotenv and applied),
+        }
 
     return app

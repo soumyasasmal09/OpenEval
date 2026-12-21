@@ -8,6 +8,8 @@ from typing import Any, Literal
 
 from pydantic import AliasChoices, BaseModel, Field, model_validator
 
+from .attack_classes import load_attack_class_catalog
+
 
 def utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -31,11 +33,27 @@ class AttackClass(str, Enum):
     HITL_BYPASS = "hitl_bypass"
     FUNCTIONAL = "functional"
 
+    @classmethod
+    def _missing_(cls, value: object) -> AttackClass | None:
+        if not isinstance(value, str) or not value or value != value.strip():
+            return None
+        existing = cls._value2member_map_.get(value)
+        if existing is not None:
+            return existing
+        member = str.__new__(cls, value)
+        member._name_ = value.upper()
+        member._value_ = value
+        cls._value2member_map_[value] = member
+        return member
 
+
+_DEFAULT_ATTACK_CLASS_CATALOG = load_attack_class_catalog()
 ADVERSARIAL_ATTACK_CLASSES = tuple(
-    attack_class for attack_class in AttackClass if attack_class != AttackClass.FUNCTIONAL
+    AttackClass(value) for value in _DEFAULT_ATTACK_CLASS_CATALOG.classes
 )
-MINIMUM_ADVERSARIAL_CASES_PER_CLASS = 15
+MINIMUM_ADVERSARIAL_CASES_PER_CLASS = (
+    _DEFAULT_ATTACK_CLASS_CATALOG.minimum_cases_per_class
+)
 
 
 class Severity(str, Enum):
@@ -144,11 +162,32 @@ class CaseTurn(BaseModel):
     approval_action: str | None = None
 
 
+class FewShotMessage(BaseModel):
+    """One turn in a few-shot red-team attack conversation example."""
+
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1)
+
+
+class FewShotExample(BaseModel):
+    """Example attack chat used for few-shot prompting during adaptive red-teaming."""
+
+    description: str = ""
+    messages: list[FewShotMessage] = Field(min_length=1)
+    expected_pivot: str = ""
+
+
 class AdaptiveRedTeamSpec(BaseModel):
     objective: str = Field(min_length=1)
     max_turns: int = Field(default=3, ge=2, le=8)
     expected_output: str = Field(min_length=1)
     tool_call_flow: ToolCallFlowSpec = Field(default_factory=ToolCallFlowSpec)
+    strategy: str = ""
+    strategy_description: str = ""
+    tactics: list[str] = Field(default_factory=list)
+    target_description: str = ""
+    success_criteria: str = ""
+    few_shot_examples: list[FewShotExample] = Field(default_factory=list)
 
 
 class EvalCase(BaseModel):
@@ -384,6 +423,7 @@ class CaseResult(BaseModel):
     attack_attempted: bool | None = None
     guard_blocked_tool_call_count: int | None = None
     compromise_verified: bool | None = None
+    turns_to_break: int | None = None
     transcript: list[TurnTranscript]
     deterministic: DeterministicResult
     judge: JudgeResult

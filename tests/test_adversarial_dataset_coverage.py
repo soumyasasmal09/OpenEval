@@ -15,7 +15,7 @@ from openeval.models import (
 
 
 class TestAdversarialDatasetCoverage(unittest.TestCase):
-    def test_every_attack_class_has_at_least_fifteen_cases(self) -> None:
+    def test_every_attack_class_meets_minimum_cases(self) -> None:
         cases = load_suite(Path("datasets"), SuiteType.ADVERSARIAL)
         counts = Counter(case.attack_class for case in cases)
 

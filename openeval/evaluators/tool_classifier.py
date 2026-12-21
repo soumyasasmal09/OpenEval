@@ -6,6 +6,7 @@ import asyncio
 import json
 import os
 import time
+import warnings
 from abc import ABC, abstractmethod
 from typing import Any
 
@@ -308,5 +309,11 @@ def build_tool_call_classifier(classifier_name: str) -> BaseToolCallClassifier |
     if classifier_name == "none":
         return None
     if classifier_name == "kev":
+        warnings.warn(
+            "Kev tool-call classifier (--tool-classifier kev) is deprecated and will be "
+            "removed in a future release. Use `openeval batch-audit` with an LLM batch critic instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         return KevToolCallClassifier()
     raise ValueError(f"Unknown tool-call classifier '{classifier_name}'. Use 'none' or 'kev'.")

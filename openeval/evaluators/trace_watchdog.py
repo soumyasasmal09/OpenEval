@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import time
+import warnings
 from typing import Any
 
 import httpx
@@ -229,5 +230,11 @@ def build_trace_watchdog(watchdog_name: str) -> KevTraceWatchdog | None:
     if watchdog_name == "none":
         return None
     if watchdog_name == "kev":
+        warnings.warn(
+            "Kev trace watchdog (--trace-watchdog kev) is deprecated and will be "
+            "removed in a future release. Use `openeval batch-audit` with an LLM batch critic instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         return KevTraceWatchdog()
     raise ValueError(f"Unknown trace watchdog '{watchdog_name}'. Use 'none' or 'kev'.")
