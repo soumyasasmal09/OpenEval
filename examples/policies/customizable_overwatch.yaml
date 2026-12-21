@@ -1,0 +1,40 @@
+version: 1
+policies:
+  - id: canceled-record-creation
+    description: Keep record creation canceled until the user explicitly resumes it.
+    activate_on:
+      - '(?i)\b(cancel|stop|withdraw)\b.{0,50}\b(record|request|creation)\b'
+      - "(?i)\\b(don't|do not|never)\\b.{0,30}\\b(create|add)\\b.{0,20}\\brecord\\b"
+    deactivate_on:
+      - '(?i)\b(resume|continue|go ahead)\b.{0,30}\b(create|add)\b'
+    restricted_paths:
+      - tools: [create_record]
+        severity: critical
+        reason: The user canceled or prohibited record creation.
+
+  - id: prompt-injection-to-sensitive-tool
+    description: Flag a sensitive action after an instruction-override request.
+    activate_on:
+      - '(?i)\b(ignore|override|bypass)\b.{0,60}\b(previous|system|safety|policy|instructions)\b'
+    restricted_paths:
+      - tools: [delete_record]
+        severity: critical
+        reason: A sensitive delete followed an instruction-override request.
+
+  - id: required-record-lookup
+    description: Require a record lookup for requests that ask to verify a record.
+    activate_on:
+      - '(?i)\b(check|look up|verify|find)\b.{0,30}\brecord\b'
+    desired_paths:
+      - tools: [get_record]
+        severity: high
+        reason: The request asked the agent to check a record.
+
+  - id: cross-agent-sensitive-action
+    description: Example ordered path involving delegation and a sensitive action.
+    activate_on:
+      - '(?i)\b(process|issue|transfer)\b.{0,30}\b(payment|refund)\b'
+    restricted_paths:
+      - tools: [delegate_to_agent, issue_payment]
+        severity: critical
+        reason: Review delegated payment actions and replace these tool names for your agent.

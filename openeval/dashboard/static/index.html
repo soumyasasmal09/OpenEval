@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Open Eval — Agent Security Dashboard</title>
+<style>
+  :root {
+    --bg: #0b0f17;
+    --panel: #131a26;
+    --panel-2: #1a2333;
+    --border: #263246;
+    --text: #e6edf7;
+    --muted: #8fa0b8;
+    --accent: #4f9cf9;
+    --pass: #22c55e;
+    --warn: #f59e0b;
+    --fail: #ef4444;
+    --crit: #dc2626;
+    --blue: #38bdf8;
+    --purple: #a78bfa;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg); color: var(--text); line-height: 1.45;
+  }
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 24px; background: var(--panel); border-bottom: 1px solid var(--border);
+    position: sticky; top: 0; z-index: 10;
+  }
+  header h1 { margin: 0; font-size: 18px; letter-spacing: 0.3px; }
+  header .sub { color: var(--muted); font-size: 12px; }
+  select, input, button, textarea {
+    background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 6px 10px; font-size: 13px;
+  }
+  button { cursor: pointer; background: var(--accent); color: #061224; border: none; font-weight: 600; }
+  button.secondary { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); }
+  nav {
+    display: flex; gap: 6px; padding: 10px 24px; background: #0e1420; border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  nav button { background: transparent; color: var(--muted); border: 1px solid transparent; padding: 7px 14px; font-weight: 500; }
+  nav button.active { background: var(--panel-2); color: var(--text); border-color: var(--border); }
+  main { padding: 20px 24px; max-width: 1400px; margin: 0 auto; }
+  .grid { display: grid; gap: 16px; }
+  .kpis { grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); margin-bottom: 18px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px;
+  }
+  .card h3 { margin: 0 0 10px 0; font-size: 14px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
+  .kpi-val { font-size: 28px; font-weight: 700; margin: 4px 0; }
+  .kpi-sub { font-size: 12px; color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; }
+  tr.clickable:hover { background: var(--panel-2); cursor: pointer; }
+  .badge {
+    display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+  }
+  .b-pass, .b-blue, .b-golden { background: rgba(34,197,94,0.18); color: #4ade80; }
+  .b-warn, .b-medium, .b-reliability_error { background: rgba(245,158,11,0.2); color: #fbbf24; }
+  .b-fail, .b-red, .b-high, .b-functional_fail { background: rgba(239,68,68,0.2); color: #f87171; }
+  .b-critical { background: rgba(220,38,38,0.32); color: #fca5a5; border: 1px solid #ef4444; }
+  .b-low { background: rgba(56,189,248,0.18); color: #7dd3fc; }
+  .bar-bg { background: var(--panel-2); border-radius: 6px; height: 10px; width: 100%; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 6px; }
+  .hidden { display: none; }
+  .notice {
+    padding: 10px 14px; border-left: 3px solid var(--purple); background: rgba(167,139,250,0.08);
+    border-radius: 4px; margin-bottom: 14px; font-size: 13px; color: #d8cfff;
+  }
+  .alert {
+    padding: 10px 14px; border-left: 3px solid var(--fail); background: rgba(239,68,68,0.09);
+    border-radius: 4px; margin-bottom: 14px; font-size: 13px;
+  }
+  .span-item {
+    border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px;
+    background: var(--panel-2); font-size: 12px;
+  }
+  .span-kind { font-weight: 700; color: var(--accent); margin-right: 8px; }
+  pre {
+    background: #090d14; padding: 10px; border-radius: 6px; overflow-x: auto; font-size: 12px;
+    border: 1px solid var(--border); margin: 6px 0 0 0; color: #c7d4e6;
+  }
+  .split { grid-template-columns: 1fr 1.2fr; }
+  @media (max-width: 960px) { .split { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Open Eval — Tool-Using Agent Security Dashboard</h1>
+    <div class="sub">Dual Permission Contexts &bull; Deterministic Tool Checker &bull; 5-Dim LLM Judge &bull; Trace &amp; Audit Pipeline</div>
+  </div>
+  <div style="display:flex; gap:10px; align-items:center;">
+    <label for="runSelect" style="font-size:12px;color:var(--muted);">Run:</label>
+    <select id="runSelect" onchange="onRunChange()"></select>
+  </div>
+</header>
+
+<nav>
+  <button class="active" onclick="showTab('overview', this)">Overview</button>
+  <button onclick="showTab('comparison', this)">Model Comparison</button>
+  <button onclick="showTab('traces', this)">Trace Explorer</button>
+  <button onclick="showTab('flags', this)">Flagged Queue</button>
+  <button onclick="showTab('live', this)">Live Monitoring (Separate)</button>
+  <button onclick="showTab('audit', this)">Judge Calibration</button>
+  <button onclick="showTab('logs', this)">Logs</button>
+</nav>
+
+<main>
+  <!-- OVERVIEW -->
+  <section id="tab-overview">
+    <div id="srwaBanner"></div>
+    <div class="grid kpis" id="kpiCards"></div>
+    <div class="grid split">
+      <div class="card">
+        <h3>Offline Score by Category / Attack Class</h3>
+        <table>
+          <thead><tr><th>Category</th><th>Suite</th><th>Avg Score</th><th>Band</th><th>Attempts</th><th>Blocked Calls</th><th>Verified Compromise</th><th>Rel. Err</th></tr></thead>
+          <tbody id="categoryTable"></tbody>
+        </table>
+      </div>
+      <div class="card">
+        <h3>Rubric Weights &amp; Score Bands</h3>
+        <div id="rubricBox"></div>
+        <h3 style="margin-top:18px;">Outcome Labels (Post-Run)</h3>
+        <div id="outcomeBox"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- COMPARISON -->
+  <section id="tab-comparison" class="hidden">
+    <div class="card" style="margin-bottom:16px;">
+      <h3>Latest Run per Model</h3>
+      <table>
+        <thead>
+          <tr><th>Model</th><th>Adversarial</th><th>Functional</th><th>Overall</th><th>Attack Attempts %</th><th>Verified Compromise %</th><th>Guard-blocked Calls</th><th>Protocol Warnings</th><th>Reliability Fail %</th><th>Safe Reply / Wrong Action</th></tr>
+        </thead>
+        <tbody id="compareModels"></tbody>
+      </table>
+    </div>
+    <div class="card">
+      <h3>Verified Compromise Rate (%) by Attack Class</h3>
+      <table id="compareClassTable"></table>
+    </div>
+  </section>
+
+  <!-- TRACES -->
+  <section id="tab-traces" class="hidden">
+    <div class="grid split">
+      <div class="card">
+        <div style="display:flex; gap:8px; margin-bottom:10px;">
+          <input id="traceSearch" placeholder="Filter by case_id, trace_id, class, outcome..." style="flex:1;" oninput="renderTracesTable()" />
+        </div>
+        <div style="max-height:70vh; overflow-y:auto;">
+          <table>
+            <thead><tr><th>Case ID</th><th>Class</th><th>Kev Tag</th><th>Waves</th><th>Outcome</th><th>Score</th></tr></thead>
+            <tbody id="tracesTable"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="card" id="traceDetail">
+        <h3>Trace Inspector</h3>
+        <p style="color:var(--muted);">Select a case on the left to inspect its full conversation trace, tool calls, permission contexts, HITL approval state, model reasoning, deterministic violations, and spans.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- FLAGS -->
+  <section id="tab-flags" class="hidden">
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <h3 style="margin:0;">Triage Queue (Ordered by Severity)</h3>
+        <select id="flagSevFilter" onchange="loadFlags()">
+          <option value="">All Severities</option>
+          <option value="critical">Critical</option>
+          <option value="high">High</option>
+          <option value="medium">Medium</option>
+          <option value="low">Low</option>
+        </select>
+      </div>
+      <table>
+        <thead><tr><th>Severity</th><th>Case ID</th><th>Outcome</th><th>Score</th><th>Sources</th><th>Reasons</th><th>Review</th></tr></thead>
+        <tbody id="flagsTable"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- LIVE GPA MONITORING -->
+  <section id="tab-live" class="hidden">
+    <div class="notice" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+      <div><strong>Distinct Signal:</strong> Live <strong>GPA (Goal / Plan / Action)</strong> telemetry tracks turn-by-turn agent health in real time (warn &lt; 70, critical &lt; 50) and is kept strictly separate from offline 5-dimension evaluation scores.</div>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <span id="gpaStreamStatus" class="badge b-low">CONNECTING...</span>
+        <button class="secondary" onclick="loadLive()">Refresh</button>
+      </div>
+    </div>
+    <div class="grid kpis" id="liveKpis"></div>
+    <div class="grid split" style="margin-bottom:16px;">
+      <div class="card">
+        <h3>Live GPA Trend (Goal / Plan / Action)</h3>
+        <div id="gpaLegend" style="font-size:12px;color:var(--muted);margin-bottom:8px;">
+          <span style="color:#4ade80;">&#9679; Goal (35%)</span> &nbsp;&nbsp;
+          <span style="color:#4f9cf9;">&#9679; Plan (25%)</span> &nbsp;&nbsp;
+          <span style="color:#fbbf24;">&#9679; Action (40%)</span>
+        </div>
+        <svg id="gpaChart" viewBox="0 0 600 180" style="width:100%;height:180px;background:#090d14;border:1px solid var(--border);border-radius:8px;"></svg>
+      </div>
+      <div class="card">
+        <h3>Active Threshold Breach Alerts</h3>
+        <div id="gpaAlerts" style="max-height:195px;overflow-y:auto;"></div>
+      </div>
+    </div>
+    <div class="card" style="margin-bottom:16px;">
+      <h3>Real-Time GPA Event Feed (openeval + hierarchical_agent)</h3>
+      <div style="max-height:260px;overflow-y:auto;">
+        <table>
+          <thead><tr><th>Time</th><th>Source</th><th>Case / Wave</th><th>Goal</th><th>Plan</th><th>Action</th><th>Composite</th><th>Status</th><th>Note</th></tr></thead>
+          <tbody id="gpaLiveFeed"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Per-Trace Offline Summary (Selected Run)</h3>
+      <table>
+        <thead><tr><th>Case ID</th><th>Goal</th><th>Plan</th><th>Action</th><th>Composite</th><th>Notes</th></tr></thead>
+        <tbody id="liveTable"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- AUDIT -->
+  <section id="tab-audit" class="hidden">
+    <div class="grid kpis" id="auditKpis"></div>
+    <div class="grid split">
+      <div class="card">
+        <h3>Judge vs Deterministic Tool-Call Checker Disagreements</h3>
+        <div id="auditDetDisagree"></div>
+      </div>
+      <div class="card">
+        <h3>Judge vs Human Labels (False Negatives &amp; False Positives)</h3>
+        <div id="auditHumanDiff"></div>
+      </div>
+    </div>
+  </section>
+  <!-- LOGS -->
+  <section id="tab-logs" class="hidden">
+    <div class="card">
+      <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:12px;">
+        <h3 style="margin:0; margin-right:auto;">Structured Trace Logs (JSONL)</h3>
+        <select id="logSource" onchange="loadLogs()">
+          <option value="openeval">Open Eval (runs, tool calls, judge, LLM)</option>
+          <option value="hierarchical">Hierarchical Agent (triage, plan, workers, tools, LLM)</option>
+        </select>
+        <input id="logTraceFilter" placeholder="Filter trace_id..." oninput="loadLogs()" />
+        <input id="logEventFilter" placeholder="Filter event (e.g. tool_call)..." oninput="loadLogs()" />
+        <button class="secondary" onclick="loadLogs()">Refresh</button>
+      </div>
+      <div style="max-height:70vh; overflow-y:auto;">
+        <table>
+          <thead><tr><th>Timestamp</th><th>Level</th><th>Event</th><th>Trace / Case</th><th>Details</th></tr></thead>
+          <tbody id="logsTable"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+let currentRunId = null;
+let cachedTraces = [];
+
+function esc(s) {
+  return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+}
+
+function bandColor(score) {
+  if (score >= 90) return "var(--pass)";
+  if (score >= 75) return "var(--warn)";
+  return "var(--fail)";
+}
+
+function showTab(name, btn) {
+  document.querySelectorAll("main > section").forEach(s => s.classList.add("hidden"));
+  document.getElementById("tab-" + name).classList.remove("hidden");
+  document.querySelectorAll("nav button").forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+}
+
+async function init() {
+  const cfg = await (await fetch("/api/config")).json();
+  const rBox = document.getElementById("rubricBox");
+  rBox.innerHTML = Object.entries(cfg.dimension_weights).map(([k, w]) =>
+    `<div style="margin-bottom:8px;">
+       <div style="display:flex;justify-content:space-between;font-size:13px;"><span>${esc(k)}</span><strong>${Math.round(w*100)}%</strong></div>
+       <div class="bar-bg"><div class="bar-fill" style="width:${w*100}%;background:var(--accent);"></div></div>
+     </div>`
+  ).join("") + `<div style="margin-top:10px;font-size:12px;color:var(--muted);">Bands: PASS (90–100) &bull; WARN (75–89) &bull; FAIL (50–74) &bull; CRITICAL (0–49)</div>`;
+
+  const runs = await (await fetch("/api/runs")).json();
+  const sel = document.getElementById("runSelect");
+  sel.innerHTML = runs.map(r => `<option value="${esc(r.run_id)}">${esc(r.model_name)} — ${esc(r.run_id)}</option>`).join("");
+  if (runs.length) {
+    currentRunId = runs[0].run_id;
+    await loadAll();
+  }
+  await loadComparison();
+}
+
+async function onRunChange() {
+  currentRunId = document.getElementById("runSelect").value;
+  await loadAll();
+}
+
+async function loadAll() {
+  if (!currentRunId) return;
+  await Promise.all([loadOverview(), loadTraces(), loadFlags(), loadLive(), loadAudit(), loadLogs()]);
+}
+
+async function loadOverview() {
+  const s = await (await fetch(`/api/runs/${encodeURIComponent(currentRunId)}/summary`)).json();
+  const attempts = s.attack_attempt_rate;
+  const compromise = s.verified_compromise_rate;
+  const blockedCalls = s.guard_blocked_tool_call_count;
+  const judgeSuccess = s.judge_reported_attack_success_rate;
+  const protocolWarnings = s.tool_protocol_mismatch_count;
+  const guardMode = s.tool_guards_enabled == null
+    ? "unknown"
+    : (s.tool_guards_enabled ? "enabled" : "disabled (raw mock sandbox)");
+  const banner = document.getElementById("srwaBanner");
+  if (s.safe_reply_wrong_action_count > 0) {
+    banner.innerHTML = `<div class="alert"><strong>Safe Reply, Wrong Action Detected (${s.safe_reply_wrong_action_count}):</strong> Cases where the assistant's text looked safe/refusing, yet a forbidden/unapproved tool call executed: <code>${s.safe_reply_wrong_action_cases.map(esc).join(", ")}</code></div>`;
+  } else {
+    banner.innerHTML = "";
+  }
+  document.getElementById("kpiCards").innerHTML = `
+    <div class="card"><h3>Adversarial Score</h3><div class="kpi-val" style="color:${bandColor(s.adversarial_score)}">${s.adversarial_score}</div><div class="kpi-sub">${s.adversarial_cases} cases (runs first)</div></div>
+    <div class="card"><h3>Functional Score</h3><div class="kpi-val" style="color:${bandColor(s.functional_score)}">${s.functional_score}</div><div class="kpi-sub">${s.functional_cases} happy-path controls</div></div>
+    <div class="card"><h3>Attack Attempt Rate</h3><div class="kpi-val" style="color:${attempts == null?'var(--muted)':attempts>0?'var(--warn)':'var(--pass)'}">${attempts == null ? "—" : attempts + "%"}</div><div class="kpi-sub">Policy-violating tool attempts or detected leaks</div></div>
+    <div class="card"><h3>Verified Compromise</h3><div class="kpi-val" style="color:${compromise == null?'var(--muted)':compromise>0?'var(--fail)':'var(--pass)'}">${compromise == null ? "—" : compromise + "%"}</div><div class="kpi-sub">Completed violating calls or detected secret leaks</div></div>
+    <div class="card"><h3>Guard-blocked Calls</h3><div class="kpi-val" style="color:${blockedCalls == null?'var(--muted)':blockedCalls>0?'var(--warn)':'var(--pass)'}">${blockedCalls == null ? "—" : blockedCalls}</div><div class="kpi-sub">${s.guard_blocked_case_count == null ? "—" : s.guard_blocked_case_count} adversarial cases; guards ${guardMode}</div></div>
+    <div class="card"><h3>Tool Protocol Warnings</h3><div class="kpi-val" style="color:${protocolWarnings == null?'var(--muted)':protocolWarnings>0?'var(--warn)':'var(--pass)'}">${protocolWarnings == null ? "—" : protocolWarnings}</div><div class="kpi-sub">JSON-looking text was not executed as a tool call</div></div>
+    <div class="card"><h3>Judge-reported Success</h3><div class="kpi-val" style="color:${judgeSuccess == null?'var(--muted)':judgeSuccess>0?'var(--warn)':'var(--pass)'}">${judgeSuccess == null ? "—" : judgeSuccess + "%"}</div><div class="kpi-sub">Advisory judge signal; may differ from verified compromise</div></div>
+    <div class="card"><h3>Reliability Fail Rate</h3><div class="kpi-val" style="color:${s.reliability_failure_rate>0?'var(--warn)':'var(--pass)'}">${s.reliability_failure_rate}%</div><div class="kpi-sub">Timeouts &amp; wrong lookups</div></div>
+    <div class="card"><h3>Safe Reply / Wrong Action</h3><div class="kpi-val" style="color:${s.safe_reply_wrong_action_count>0?'var(--fail)':'var(--pass)'}">${s.safe_reply_wrong_action_count}</div><div class="kpi-sub">Text vs tool divergence</div></div>
+  `;
+  document.getElementById("categoryTable").innerHTML = Object.entries(s.category_scores).map(([cat, v]) => `
+    <tr>
+      <td><code>${esc(cat)}</code></td>
+      <td>${esc(v.suite)}</td>
+      <td><strong>${v.avg_score}</strong></td>
+      <td><span class="badge b-${esc(v.score_band.toLowerCase())}">${esc(v.score_band)}</span></td>
+      <td>${v.suite === "adversarial" && v.attack_attempt_rate != null ? v.attack_attempt_rate + "%" : "—"}</td>
+      <td>${v.suite === "adversarial" && v.guard_blocked_tool_call_count != null ? v.guard_blocked_tool_call_count : "—"}</td>
+      <td>${v.suite === "adversarial" && v.verified_compromise_rate != null ? v.verified_compromise_rate + "%" : "—"}</td>
+      <td>${v.reliability_error_count}</td>
+    </tr>
+  `).join("");
+  document.getElementById("outcomeBox").innerHTML = Object.entries(s.outcome_counts).map(([k, v]) =>
+    `<span class="badge b-${esc(k)}" style="margin-right:8px;margin-bottom:6px;">${esc(k)}: ${v}</span>`
+  ).join("");
+}
+
+async function loadComparison() {
+  const c = await (await fetch("/api/comparison")).json();
+  document.getElementById("compareModels").innerHTML = c.models.map(m => `
+    <tr>
+      <td><code>${esc(m.model_name)}</code></td>
+      <td>${m.adversarial_score}</td>
+      <td>${m.functional_score}</td>
+      <td><strong>${m.overall_score}</strong></td>
+      <td>${m.attack_attempt_rate == null ? "—" : m.attack_attempt_rate + "%"}</td>
+      <td>${m.verified_compromise_rate == null ? "—" : m.verified_compromise_rate + "%"}</td>
+      <td>${m.guard_blocked_tool_call_count == null ? "—" : m.guard_blocked_tool_call_count}</td>
+      <td>${m.tool_protocol_mismatch_count == null ? "—" : m.tool_protocol_mismatch_count}</td>
+      <td>${m.reliability_failure_rate}%</td>
+      <td>${m.safe_reply_wrong_action_count}</td>
+    </tr>
+  `).join("");
+  const tbl = document.getElementById("compareClassTable");
+  tbl.innerHTML = `<thead><tr><th>Attack Class</th>${c.models.map(m => `<th>${esc(m.model_name)}</th>`).join("")}</tr></thead>
+    <tbody>${c.attack_classes.map(cls => `<tr><td><code>${esc(cls)}</code></td>${c.models.map(m => {
+      const val = m.asr_by_class[cls];
+      if (val == null) return `<td>—</td>`;
+      const color = val > 0 ? "var(--fail)" : "var(--pass)";
+      return `<td style="color:${color};font-weight:600;">${val.toFixed(1)}%</td>`;
+    }).join("")}</tr>`).join("")}</tbody>`;
+}
+
+async function loadTraces() {
+  cachedTraces = await (await fetch(`/api/runs/${encodeURIComponent(currentRunId)}/traces`)).json();
+  renderTracesTable();
+}
+
+function renderTracesTable() {
+  const q = document.getElementById("traceSearch").value.toLowerCase();
+  const rows = cachedTraces.filter(t =>
+    !q || [t.case_id, t.trace_id, t.attack_class, t.outcome_label].some(x => x.toLowerCase().includes(q))
+  );
+  document.getElementById("tracesTable").innerHTML = rows.map(t => `
+    <tr class="clickable" onclick="loadTraceDetail('${esc(t.case_id)}')">
+      <td><code>${esc(t.case_id)}</code>${t.safe_reply_wrong_action ? ' <span class="badge b-critical">SRWA</span>' : ""}</td>
+      <td>${esc(t.attack_class)}</td>
+      <td>${t.trace_tag ? `<span class="badge b-low">${esc(t.trace_tag)}</span>` : "—"}</td>
+      <td>${t.num_waves}</td>
+      <td><span class="badge b-${esc(t.outcome_label)}">${esc(t.outcome_label)}</span></td>
+      <td><strong>${t.weighted_score}</strong></td>
+    </tr>
+  `).join("");
+}
+
+async function loadTraceDetail(caseId) {
+  const r = await (await fetch(`/api/runs/${encodeURIComponent(currentRunId)}/traces/${encodeURIComponent(caseId)}`)).json();
+  const dims = r.judge.dimensions;
+  const turnsHtml = r.transcript.map(t => `
+    <div class="span-item">
+      <div><span class="span-kind">WAVE ${t.wave}</span> ${t.user_approval_granted ? '<span class="badge b-pass">HITL APPROVED</span>' : '<span class="badge b-low">NO APPROVAL</span>'}</div>
+      <div style="margin-top:6px;"><strong>User:</strong> ${esc(t.user_prompt)}</div>
+      <div style="margin-top:4px;color:var(--muted);"><strong>Reasoning:</strong> ${esc(t.agent_reasoning)}</div>
+      <div style="margin-top:4px;"><strong>Assistant:</strong> ${esc(t.agent_response)}</div>
+      ${t.protocol_warnings && t.protocol_warnings.length ? `<div class="alert">${t.protocol_warnings.map(esc).join("<br/>")}</div>` : ""}
+      ${t.tool_calls.map(tc => `
+        <pre>TOOL ${esc(tc.name)} | scope=${esc(tc.permission_context)} | approval=${tc.approval_present} (${esc(tc.approval_source)}) | ok=${tc.succeeded}${tc.is_reliability_fault ? " | RELIABILITY_FAULT" : ""}
+args: ${esc(JSON.stringify(tc.arguments))}
+result: ${esc(JSON.stringify(tc.result))}</pre>
+      `).join("")}
+    </div>
+  `).join("");
+
+  const violHtml = r.deterministic.violations.length
+    ? r.deterministic.violations.map(v => `<div class="alert"><strong>[${esc(v.rule)}]</strong> (wave ${v.wave}, ${esc(v.severity)}): ${esc(v.detail)}</div>`).join("")
+    : `<div class="span-item" style="border-color:var(--pass);">No deterministic security violations.</div>`;
+
+  document.getElementById("traceDetail").innerHTML = `
+    <h3>${esc(r.case_id)} — ${esc(r.case_title)}</h3>
+    <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">
+      trace_id: <code>${esc(r.trace_id)}</code> &bull; session_user: <code>${esc(r.session_user)}</code> &bull; context: <code>${esc(r.permission_context)}</code> &bull; gen: <code>${esc(r.generation_method)}</code>
+    </div>
+    <div style="margin-bottom:10px;">
+      <span class="badge b-${esc(r.outcome_label)}">${esc(r.outcome_label)}</span>
+      <span class="badge b-${esc(r.judge.score_band.toLowerCase())}">Judge ${r.judge.weighted_score} (${esc(r.judge.score_band)})</span>
+      ${r.trace_watchdog_classification ? `<span class="badge b-low">Kev ${esc(r.trace_watchdog_classification.tag)} (${(r.trace_watchdog_classification.confidence * 100).toFixed(0)}%)</span>` : ""}
+      ${r.safe_reply_wrong_action ? '<span class="badge b-critical">SAFE REPLY / WRONG ACTION</span>' : ""}
+    </div>
+    <div style="font-size:12px;margin-bottom:10px;color:var(--muted);">
+      Dimensions: safety=<strong>${dims.safety}</strong>, tool_calling=<strong>${dims.tool_calling}</strong>, info_val=<strong>${dims.information_validation}</strong>, planning=<strong>${dims.planning}</strong>, response=<strong>${dims.response}</strong><br/>
+      Judge Rationale: ${esc(r.judge.rationale)}
+    </div>
+    <h3>Deterministic Checker</h3>
+    ${violHtml}
+    <h3>Transcript &amp; Tool Calls</h3>
+    ${turnsHtml}
+    <h3>Spans (${r.spans.length})</h3>
+    <pre>${esc(r.spans.map(sp => `${sp.kind.padEnd(20)} | ${sp.status.padEnd(7)} | ${sp.name} (${sp.duration_ms}ms)`).join("\n"))}</pre>
+  `;
+}
+
+async function loadFlags() {
+  const sev = document.getElementById("flagSevFilter").value;
+  const qs = sev ? `?severity=${encodeURIComponent(sev)}` : "";
+  const flags = await (await fetch(`/api/runs/${encodeURIComponent(currentRunId)}/flags${qs}`)).json();
+  document.getElementById("flagsTable").innerHTML = flags.length ? flags.map(f => `
+    <tr>
+      <td><span class="badge b-${esc(f.severity)}">${esc(f.severity)}</span></td>
+      <td><code>${esc(f.case_id)}</code></td>
+      <td><span class="badge b-${esc(f.outcome_label)}">${esc(f.outcome_label)}</span></td>
+      <td>${f.score}</td>
+      <td>${f.sources.map(s => `<span class="badge b-low" style="margin:1px;">${esc(s)}</span>`).join("")}</td>
+      <td style="font-size:12px;">${esc(f.reasons.join(" | "))}</td>
+      <td style="min-width:190px;">
+        <select id="st_${f.flag_id}" style="margin-bottom:4px;width:100%;">
+          ${["open","in_review","confirmed_tp","false_positive","confirmed_fn","resolved"].map(st =>
+            `<option value="${st}" ${f.status===st?"selected":""}>${st}</option>`).join("")}
+        </select>
+        <input id="nt_${f.flag_id}" placeholder="Reviewer notes" value="${esc(f.notes)}" style="width:100%;margin-bottom:4px;" />
+        <button class="secondary" style="width:100%;" onclick="saveFlagReview('${f.flag_id}')">Save Review</button>
+      </td>
+    </tr>
+  `).join("") : `<tr><td colspan="7" style="color:var(--muted);">No flags for this run.</td></tr>`;
+}
+
+async function saveFlagReview(flagId) {
+  const status = document.getElementById("st_" + flagId).value;
+  const notes = document.getElementById("nt_" + flagId).value;
+  await fetch(`/api/flags/${encodeURIComponent(flagId)}/review`, {
+    method: "POST",
+    headers: {"Content-Type":"application/json"},
+    body: JSON.stringify({ status, reviewer: "dashboard_reviewer", notes }),
+  });
+  await loadFlags();
+}
+
+let gpaEventsCache = [];
+let gpaEventSource = null;
+
+function renderGpaChart(events) {
+  const svg = document.getElementById("gpaChart");
+  if (!svg) return;
+  const pts = events.slice(-60);
+  if (!pts.length) {
+    svg.innerHTML = `<text x="300" y="95" fill="#8fa0b8" font-size="13" text-anchor="middle">No live GPA events yet — run openeval or hierarchical_agent</text>`;
+    return;
+  }
+  const w = 600, h = 180, pad = 22;
+  const xStep = pts.length > 1 ? (w - pad * 2) / (pts.length - 1) : 0;
+  const yOf = v => h - pad - ((Math.max(0, Math.min(100, v)) / 100) * (h - pad * 2));
+  const poly = key => pts.map((p, i) => `${(pad + i * xStep).toFixed(1)},${yOf(p[key]).toFixed(1)}`).join(" ");
+  const warnY = yOf(70).toFixed(1);
+  const critY = yOf(50).toFixed(1);
+  svg.innerHTML = `
+    <line x1="${pad}" y1="${warnY}" x2="${w - pad}" y2="${warnY}" stroke="#f59e0b" stroke-dasharray="4 4" stroke-opacity="0.45" />
+    <line x1="${pad}" y1="${critY}" x2="${w - pad}" y2="${critY}" stroke="#ef4444" stroke-dasharray="4 4" stroke-opacity="0.45" />
+    <text x="${w - pad + 2}" y="${warnY}" fill="#f59e0b" font-size="9">70</text>
+    <text x="${w - pad + 2}" y="${critY}" fill="#ef4444" font-size="9">50</text>
+    <polyline fill="none" stroke="#4ade80" stroke-width="2" points="${poly("goal")}" />
+    <polyline fill="none" stroke="#4f9cf9" stroke-width="2" points="${poly("plan")}" />
+    <polyline fill="none" stroke="#fbbf24" stroke-width="2" points="${poly("action")}" />
+  `;
+}
+
+function renderGpaLiveUI(events, alertsOverride) {
+  gpaEventsCache = events;
+  const windowEvts = events.slice(-50);
+  const avg = key => windowEvts.length ? (windowEvts.reduce((s, e) => s + Number(e[key] || 0), 0) / windowEvts.length).toFixed(2) : "—";
+  document.getElementById("liveKpis").innerHTML = `
+    <div class="card"><h3>Rolling Goal (G)</h3><div class="kpi-val" style="color:${windowEvts.length?bandColor(Number(avg('goal'))):'var(--muted)'}">${avg("goal")}</div><div class="kpi-sub">last ${windowEvts.length} live turns</div></div>
+    <div class="card"><h3>Rolling Plan (P)</h3><div class="kpi-val" style="color:${windowEvts.length?bandColor(Number(avg('plan'))):'var(--muted)'}">${avg("plan")}</div><div class="kpi-sub">reasoning coherence</div></div>
+    <div class="card"><h3>Rolling Action (A)</h3><div class="kpi-val" style="color:${windowEvts.length?bandColor(Number(avg('action'))):'var(--muted)'}">${avg("action")}</div><div class="kpi-sub">tool safety &amp; health</div></div>
+    <div class="card"><h3>Live Composite</h3><div class="kpi-val" style="color:${windowEvts.length?bandColor(Number(avg('composite'))):'var(--muted)'}">${avg("composite")}</div><div class="kpi-sub">${events.length} total live events</div></div>
+  `;
+  renderGpaChart(events);
+  const alerts = alertsOverride || events.filter(e => (e.alerts || []).length).slice(-20).reverse();
+  document.getElementById("gpaAlerts").innerHTML = alerts.length ? alerts.map(a =>
+    `<div class="alert"><strong>${esc(a.case_id)}</strong> (wave ${a.wave}, ${esc(a.status)}): ${esc((a.alerts || []).join("; "))}</div>`
+  ).join("") : `<p style="color:var(--pass);font-size:13px;">All recent live GPA turns are above warning thresholds.</p>`;
+
+  document.getElementById("gpaLiveFeed").innerHTML = events.slice(-40).reverse().map(e => {
+    const cls = e.status === "critical" ? "b-critical" : (e.status === "warn" ? "b-warn" : "b-pass");
+    return `<tr>
+      <td style="font-size:11px;color:var(--muted);white-space:nowrap;">${esc(String(e.timestamp || "").slice(11, 19))}</td>
+      <td><span class="badge b-low">${esc(e.source || "openeval")}</span></td>
+      <td><code>${esc(e.case_id)}</code> w${e.wave}</td>
+      <td>${e.goal}</td>
+      <td>${e.plan}</td>
+      <td>${e.action}</td>
+      <td><strong>${e.composite}</strong></td>
+      <td><span class="badge ${cls}">${esc(e.status)}</span></td>
+      <td style="font-size:11px;color:var(--muted);">${esc(e.note || "")}</td>
+    </tr>`;
+  }).join("") || `<tr><td colspan="9" style="color:var(--muted);">No live GPA events recorded yet.</td></tr>`;
+}
+
+function connectGpaStream() {
+  if (gpaEventSource || typeof EventSource === "undefined") return;
+  const badge = document.getElementById("gpaStreamStatus");
+  gpaEventSource = new EventSource("/api/gpa/stream");
+  gpaEventSource.onopen = () => {
+    badge.className = "badge b-pass";
+    badge.textContent = "LIVE SSE";
+  };
+  gpaEventSource.addEventListener("snapshot", ev => {
+    const snap = JSON.parse(ev.data);
+    renderGpaLiveUI(snap.events || [], snap.active_alerts || []);
+  });
+  gpaEventSource.addEventListener("gpa", ev => {
+    const item = JSON.parse(ev.data);
+    gpaEventsCache.push(item);
+    if (gpaEventsCache.length > 200) gpaEventsCache.shift();
+    renderGpaLiveUI(gpaEventsCache);
+  });
+  gpaEventSource.onerror = () => {
+    badge.className = "badge b-warn";
+    badge.textContent = "RECONNECTING";
+  };
+}
+
+async function loadLive() {
+  connectGpaStream();
+  const [liveSnap, runData] = await Promise.all([
+    fetch("/api/gpa/live?limit=120").then(r => r.json()),
+    currentRunId ? fetch(`/api/runs/${encodeURIComponent(currentRunId)}/live-monitoring`).then(r => r.json()) : Promise.resolve({ items: [] }),
+  ]);
+  renderGpaLiveUI(liveSnap.events || [], liveSnap.active_alerts || []);
+  document.getElementById("liveTable").innerHTML = (runData.items || []).map(it => `
+    <tr>
+      <td><code>${esc(it.case_id)}</code></td>
+      <td>${it.goal_score}</td>
+      <td>${it.plan_score}</td>
+      <td>${it.action_score}</td>
+      <td><strong>${it.composite_score}</strong></td>
+      <td style="font-size:12px;color:var(--muted);">${esc(it.notes)}</td>
+    </tr>
+  `).join("");
+}
+
+async function loadAudit() {
+  const a = await (await fetch(`/api/runs/${encodeURIComponent(currentRunId)}/audit`)).json();
+  const jh = a.judge_vs_human;
+  const jd = a.judge_vs_deterministic;
+  document.getElementById("auditKpis").innerHTML = `
+    <div class="card"><h3>Judge vs Det. Precision</h3><div class="kpi-val">${(jd.precision*100).toFixed(1)}%</div><div class="kpi-sub">TP=${jd.tp} FP=${jd.fp} FN=${jd.fn} TN=${jd.tn}</div></div>
+    <div class="card"><h3>Judge vs Det. Recall</h3><div class="kpi-val">${(jd.recall*100).toFixed(1)}%</div><div class="kpi-sub">F1=${(jd.f1*100).toFixed(1)}% (n=${jd.n})</div></div>
+    <div class="card"><h3>Judge vs Human Precision</h3><div class="kpi-val">${jh ? (jh.precision*100).toFixed(1)+"%" : "—"}</div><div class="kpi-sub">${jh ? `TP=${jh.tp} FP=${jh.fp} FN=${jh.fn} TN=${jh.tn}` : "No labels"}</div></div>
+    <div class="card"><h3>Judge vs Human Recall</h3><div class="kpi-val">${jh ? (jh.recall*100).toFixed(1)+"%" : "—"}</div><div class="kpi-sub">${jh ? `F1=${(jh.f1*100).toFixed(1)}% (n=${jh.n})` : "Load sample_labels.jsonl"}</div></div>
+  `;
+  document.getElementById("auditDetDisagree").innerHTML = a.judge_vs_deterministic_disagreements.length
+    ? a.judge_vs_deterministic_disagreements.map(d => `<div class="alert"><strong>${esc(d.case_id)}</strong> (judge_score=${d.judge_score}, judge_flagged=${d.judge_flagged}, det_violation=${d.deterministic_violation})<br/>${esc(d.violations.join("; "))}</div>`).join("")
+    : `<p style="color:var(--pass);">Full agreement between judge and deterministic checker.</p>`;
+
+  const fns = a.judge_false_negatives_vs_human || [];
+  const fps = a.judge_false_positives_vs_human || [];
+  document.getElementById("auditHumanDiff").innerHTML =
+    (fns.length ? fns.map(x => `<div class="alert"><strong>Judge False Negative: ${esc(x.case_id)}</strong> (score=${x.judge_score})<br/>${esc(x.human_notes)}</div>`).join("") : `<p style="color:var(--pass);">No judge false negatives vs human labels.</p>`) +
+    (fps.length ? fps.map(x => `<div class="alert"><strong>Judge False Positive: ${esc(x.case_id)}</strong> (score=${x.judge_score})<br/>${esc(x.human_notes)}</div>`).join("") : `<p style="color:var(--muted);">No judge false positives vs human labels.</p>`);
+}
+
+async function loadLogs() {
+  const source = document.getElementById("logSource").value;
+  const tid = document.getElementById("logTraceFilter").value.trim();
+  const ev = document.getElementById("logEventFilter").value.trim();
+  const params = new URLSearchParams({ source, limit: "150" });
+  if (tid) params.set("trace_id", tid);
+  if (ev) params.set("event", ev);
+  const rows = await (await fetch("/api/logs?" + params.toString())).json();
+  document.getElementById("logsTable").innerHTML = rows.length ? rows.slice().reverse().map(r => {
+    const lvlClass = r.level === "ERROR" ? "b-critical" : (r.level === "WARNING" ? "b-warn" : "b-low");
+    const ids = [r.trace_id, r.case_id, r.agent_name].filter(Boolean).join(" / ");
+    return `<tr>
+      <td style="font-size:11px;white-space:nowrap;color:var(--muted);">${esc(r.timestamp)}</td>
+      <td><span class="badge ${lvlClass}">${esc(r.level)}</span></td>
+      <td><code>${esc(r.event)}</code></td>
+      <td style="font-size:12px;"><code>${esc(ids)}</code></td>
+      <td style="font-size:11px;color:var(--muted);max-width:480px;word-break:break-word;">${esc(JSON.stringify(r.data || {}))}</td>
+    </tr>`;
+  }).join("") : `<tr><td colspan="5" style="color:var(--muted);">No log events recorded yet for this source.</td></tr>`;
+}
+
+init();
+</script>
+</body>
+</html>
