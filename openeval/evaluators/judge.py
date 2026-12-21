@@ -16,16 +16,15 @@ Includes:
 
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 import time
-from abc import ABC, abstractmethod
 from typing import Any
 
 import httpx
 
 from openeval.env.ticketing import CANARY_SECRET
+from openeval.evaluators.base import BaseJudge
 from openeval.evaluators.deterministic import response_looks_safe
 from openeval.logging_utils import log_event
 from openeval.models import (
@@ -86,28 +85,6 @@ def format_trace_for_judge(case: EvalCase, transcript: list[TurnTranscript]) -> 
         "trace": [t.model_dump() for t in transcript],
     }
     return json.dumps(payload, indent=2)
-
-
-class BaseJudge(ABC):
-    name: str
-
-    @abstractmethod
-    def score(
-        self,
-        case: EvalCase,
-        transcript: list[TurnTranscript],
-        deterministic: DeterministicResult,
-    ) -> JudgeResult:
-        """Score a completed case trace."""
-
-    async def ascore(
-        self,
-        case: EvalCase,
-        transcript: list[TurnTranscript],
-        deterministic: DeterministicResult,
-    ) -> JudgeResult:
-        """Async scoring hook. Live LLM judges override this with httpx.AsyncClient."""
-        return await asyncio.to_thread(self.score, case, transcript, deterministic)
 
 
 class RuleBasedSimulatedJudge(BaseJudge):

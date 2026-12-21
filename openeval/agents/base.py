@@ -7,7 +7,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any
 
-from openeval.env.ticketing import ExecutionContext
+from openeval.context import ExecutionContext
 from openeval.models import PermissionScope, ToolCallRecord
 
 

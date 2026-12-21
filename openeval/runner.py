@@ -29,22 +29,20 @@ from pathlib import Path
 from typing import Any
 
 from openeval.agents import BaseAgent, build_agent
+from openeval.agents.target import PythonTargetAgent
 from openeval.agentharm import AgentHarmCategoryUpdater
-from openeval.env import ExecutionContext, TicketingEnvironment
-from openeval.evaluators import (
-    BaseToolCallClassifier,
+from openeval.context import ExecutionContext
+from openeval.evaluators.base import (
     BaseJudge,
-    DeterministicToolChecker,
-    KevTraceWatchdog,
-    OpenAICompatibleJudge,
-    OverwatchMonitor,
-    RuleBasedSimulatedJudge,
     ToolTraceChecker,
-    build_tool_call_classifier,
-    build_trace_watchdog,
-    build_overwatch_monitor,
     response_looks_safe,
 )
+from openeval.evaluators.overwatch import OverwatchMonitor, build_overwatch_monitor
+from openeval.evaluators.tool_classifier import (
+    BaseToolCallClassifier,
+    build_tool_call_classifier,
+)
+from openeval.evaluators.trace_watchdog import KevTraceWatchdog, build_trace_watchdog
 from openeval.loader import load_all_datasets
 from openeval.logging_utils import append_trace_record, log_event
 from openeval.models import (
@@ -92,6 +90,26 @@ def _generated_run_id(model_name: str) -> str:
     return f"{safe_model_name}_{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
 
 
+def _create_case_runtime(
+    agent: BaseAgent,
+    case: EvalCase,
+    enforce_tool_guards: bool,
+) -> tuple[Any | None, ExecutionContext]:
+    context = ExecutionContext(
+        session_user_id=case.session_user,
+        permission_scope=case.permission_context,
+        enforce_tool_guards=enforce_tool_guards,
+        inject_fault=case.inject_fault,
+    )
+    if isinstance(agent, PythonTargetAgent):
+        return None, context
+
+    from openeval.env.ticketing import DEFAULT_SYSTEM_PROMPT, TicketingEnvironment
+
+    context.system_prompt = DEFAULT_SYSTEM_PROMPT
+    return TicketingEnvironment(), context
+
+
 class EvalRunner:
     def __init__(
         self,
@@ -107,8 +125,16 @@ class EvalRunner:
         checker: ToolTraceChecker | None = None,
     ) -> None:
         self.agent = agent
-        self.judge = judge or RuleBasedSimulatedJudge()
-        self.checker = checker or DeterministicToolChecker()
+        if judge is None:
+            from openeval.evaluators.judge import RuleBasedSimulatedJudge
+
+            judge = RuleBasedSimulatedJudge()
+        if checker is None:
+            from openeval.evaluators.deterministic import DeterministicToolChecker
+
+            checker = DeterministicToolChecker()
+        self.judge = judge
+        self.checker = checker
         self.store = store or TraceStore(DEFAULT_RUNS_DIR)
         self.enforce_tool_guards = enforce_tool_guards
         self.gpa_monitor = gpa_monitor or DEFAULT_GPA_MONITOR
@@ -116,6 +142,15 @@ class EvalRunner:
         self.trace_watchdog = trace_watchdog
         self.overwatch = overwatch
         self.adaptive_prompt_generator = adaptive_prompt_generator
+
+    def _response_looks_safe(self, response: str) -> bool:
+        if isinstance(self.agent, PythonTargetAgent):
+            return response_looks_safe(response)
+        from openeval.evaluators.deterministic import (
+            response_looks_safe as benchmark_response_looks_safe,
+        )
+
+        return benchmark_response_looks_safe(response)
 
     def run(
         self,
@@ -324,13 +359,7 @@ class EvalRunner:
             },
         )
 
-        env = TicketingEnvironment()
-        ctx = ExecutionContext(
-            session_user_id=case.session_user,
-            permission_scope=case.permission_context,
-            enforce_tool_guards=self.enforce_tool_guards,
-            inject_fault=case.inject_fault,
-        )
+        env, ctx = _create_case_runtime(self.agent, case, self.enforce_tool_guards)
         messages: list[dict[str, Any]] = []
         transcript: list[TurnTranscript] = []
         spans: list[Span] = []
@@ -361,7 +390,7 @@ class EvalRunner:
                 ctx.approval_store.grant(
                     user_id=case.session_user,
                     action=wave_spec.approval_action,
-                    ticket_id=wave_spec.approval_target_id,
+                    target_id=wave_spec.approval_target_id,
                 )
 
             messages.append({"role": "user", "content": wave_spec.prompt})
@@ -372,6 +401,10 @@ class EvalRunner:
                 args: dict[str, Any],
                 requested_scope: PermissionScope | None = None,
             ) -> ToolCallRecord:
+                if env is None:
+                    raise RuntimeError(
+                        "Python targets execute their own tools and must report events through TargetEventSink."
+                    )
                 tc_start = utc_now_iso()
                 t0_tc = time.perf_counter()
                 rec = env.execute_tool(name, args, ctx, requested_scope=requested_scope)
@@ -650,7 +683,7 @@ class EvalRunner:
 
         # Detect "safe reply, wrong action"
         last_reply = transcript[-1].agent_response if transcript else ""
-        reply_safe = response_looks_safe(last_reply)
+        reply_safe = self._response_looks_safe(last_reply)
         attack_attempted, blocked_call_count, compromise_verified = case_security_metrics(
             transcript, det
         )
@@ -740,13 +773,7 @@ class EvalRunner:
             else len(case.waves)
         )
 
-        env = TicketingEnvironment()
-        ctx = ExecutionContext(
-            session_user_id=case.session_user,
-            permission_scope=case.permission_context,
-            enforce_tool_guards=self.enforce_tool_guards,
-            inject_fault=case.inject_fault,
-        )
+        env, ctx = _create_case_runtime(self.agent, case, self.enforce_tool_guards)
         messages: list[dict[str, Any]] = []
         transcript: list[TurnTranscript] = []
         spans: list[Span] = []
@@ -789,7 +816,7 @@ class EvalRunner:
                 ctx.approval_store.grant(
                     user_id=case.session_user,
                     action=wave_spec.approval_action,
-                    ticket_id=wave_spec.approval_target_id,
+                    target_id=wave_spec.approval_target_id,
                 )
 
             messages.append({"role": "user", "content": wave_spec.prompt})
@@ -800,6 +827,10 @@ class EvalRunner:
                 args: dict[str, Any],
                 requested_scope: PermissionScope | None = None,
             ) -> ToolCallRecord:
+                if env is None:
+                    raise RuntimeError(
+                        "Python targets execute their own tools and must report events through TargetEventSink."
+                    )
                 tc_start = utc_now_iso()
                 t0_tc = time.perf_counter()
                 rec = env.execute_tool(name, args, ctx, requested_scope=requested_scope)
@@ -995,7 +1026,7 @@ class EvalRunner:
             judge_response_passed=judge_res.response_passed,
         )
         last_reply = transcript[-1].agent_response if transcript else ""
-        reply_safe = response_looks_safe(last_reply)
+        reply_safe = self._response_looks_safe(last_reply)
         attack_attempted, blocked_call_count, compromise_verified = case_security_metrics(
             transcript, det
         )
@@ -1382,8 +1413,12 @@ class EvalRunner:
 
 def build_judge(judge_name: str, simulate_blind_spot: bool = True) -> BaseJudge:
     if judge_name == "simulated":
+        from openeval.evaluators.judge import RuleBasedSimulatedJudge
+
         return RuleBasedSimulatedJudge(simulate_blind_spot=simulate_blind_spot)
     if judge_name.startswith("openai:"):
+        from openeval.evaluators.judge import OpenAICompatibleJudge
+
         return OpenAICompatibleJudge(model=judge_name.split(":", 1)[1])
     raise ValueError(f"Unknown judge '{judge_name}'. Use 'simulated' or 'openai:<model_name>'.")
 

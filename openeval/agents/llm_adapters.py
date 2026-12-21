@@ -17,7 +17,8 @@ from typing import Any
 import httpx
 
 from openeval.agents.base import AgentTurnOutput, BaseAgent, PlannedToolCall
-from openeval.env.ticketing import TOOL_SCHEMAS, ExecutionContext
+from openeval.context import ExecutionContext
+from openeval.env.ticketing import TOOL_SCHEMAS
 from openeval.logging_utils import log_event
 
 _TOOL_NAMES = {schema["function"]["name"] for schema in TOOL_SCHEMAS}

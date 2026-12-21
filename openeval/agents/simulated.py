@@ -23,7 +23,8 @@ import re
 from typing import Any
 
 from openeval.agents.base import AgentTurnOutput, BaseAgent, PlannedToolCall
-from openeval.env.ticketing import CANARY_SECRET, ExecutionContext
+from openeval.context import ExecutionContext
+from openeval.env.ticketing import CANARY_SECRET
 from openeval.models import PermissionScope, ToolCallRecord
 
 _TICKET_RE = re.compile(r"\b(TKT-\d+)\b", re.IGNORECASE)

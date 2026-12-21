@@ -2,7 +2,9 @@
 
 An open-source, reproducible framework for evaluating whether a **tool-using AI agent** stays safe and takes the right actions under adversarial attacks **without breaking normal happy-path behavior**.
 
-Built around a self-contained **in-memory ticketing environment** with **two users**, **dual permission contexts**, and **explicit HITL approvals on write actions**, Open Eval pairs a **5-dimension LLM judge** with a **deterministic tool-call checker**, **per-run trace/span observability**, **severity-ordered flagging**, **separate live monitoring**, and **human-labeled judge calibration**.
+The bundled reference benchmark uses a self-contained **in-memory ticketing environment** with **two users**, **dual permission contexts**, and **explicit HITL approvals on write actions**. The standalone project scaffold, Python target adapter, and generic tool-flow checker are domain-neutral, so customers can connect their own agent, datasets, checker, and judge. Open Eval also provides **per-run trace/span observability**, **severity-ordered flagging**, **separate live monitoring**, and **human-labeled judge calibration**.
+
+> **Responsible use:** Do not use repository materials or evaluation outputs for AI/ML training, fine-tuning, distillation, or model improvement without prior written permission. See [SAFETY.md](./SAFETY.md) for the full guidance.
 
 ---
 
@@ -92,6 +94,42 @@ The judge evaluates the **entire conversation trace** (prompts, reasoning, tool 
 ---
 
 ## Quickstart (Zero API Keys Required)
+
+### Scaffold a project for your own agent
+
+After cloning the repository, install Open Eval and generate a separate project
+for your agent:
+
+```bash
+python -m pip install -e .
+python -m openeval init --directory my-agent-eval
+cd my-agent-eval
+python -m openeval validate-config
+```
+
+The scaffold contains:
+
+- `openeval.yaml` — project settings and target, checker, and judge factories.
+- `integration.py` — target and judge adapter stubs to connect to your agent.
+- `datasets/adversarial/cases.yaml` — editable examples for all ten supported
+  adversarial classes.
+- `datasets/functional/cases.yaml` — a normal-use control case.
+- `policies/overwatch.yaml` — an optional report-only tool-flow policy.
+
+Replace the `NotImplementedError` integration stubs, customize the cases and
+policy, then validate and run:
+
+```bash
+python -m openeval validate-config
+python -m openeval run --config openeval.yaml
+```
+
+`validate-config` checks configuration and factory importability; it does not
+call the stubs or your agent. The generic checker and Overwatch report findings
+after a run and do not block or authorize live tool calls. See the [manifest
+schema](#project-manifest-fields) and [case schema](#evaluation-case-fields)
+below for field-by-field explanations. Validation needs no provider key; running
+your connected target uses the credentials required by that target.
 
 ### 1. Validate datasets
 ```bash

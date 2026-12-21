@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any, Awaitable, Literal, Protocol
 
 from openeval.agents.base import AgentTurnOutput, BaseAgent
-from openeval.env.ticketing import ExecutionContext
+from openeval.context import ExecutionContext
 from openeval.models import PermissionScope, ToolCallRecord
 
 

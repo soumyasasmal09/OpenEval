@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from openeval.evaluators.deterministic import ToolTraceChecker
+from openeval.evaluators.base import ToolTraceChecker
 from openeval.models import (
     DeterministicResult,
     EvalCase,

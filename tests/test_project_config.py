@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -43,6 +45,22 @@ def create_test_judge(options: dict[str, Any]) -> RuleBasedSimulatedJudge:
 
 
 class TestProjectConfig(unittest.TestCase):
+    def test_generic_project_import_does_not_load_ticketing_environment(self) -> None:
+        source_root = Path(__file__).resolve().parents[1]
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import sys; import openeval.project; "
+                "assert 'openeval.env.ticketing' not in sys.modules",
+            ],
+            cwd=source_root,
+            capture_output=True,
+            text=True,
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_project_scaffold_validates_and_refuses_overwrite(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             project_dir = Path(temp_dir)
@@ -84,18 +102,22 @@ class TestProjectConfig(unittest.TestCase):
             config["judge"]["factory"] = "test_project_config:create_test_judge"
             config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
 
-            with patch.dict(os.environ, {}, clear=True):
-                summary, results, _ = run_project(config_path)
+            with patch("openeval.env.ticketing.TicketingEnvironment") as ticketing_environment:
+                with patch.dict(os.environ, {}, clear=True):
+                    summary, results, _ = run_project(config_path)
+                ticketing_environment.assert_not_called()
 
             self.assertEqual(summary.total_cases, 11)
             self.assertEqual(len(results), 11)
             self.assertTrue(all(result.model_name == "my-agent" for result in results))
             with (
+                patch("openeval.env.ticketing.TicketingEnvironment") as ticketing_environment,
                 patch.dict(os.environ, {}, clear=True),
                 patch("openeval.cli.configure_logging"),
                 patch("openeval.cli._print_summary") as print_summary,
             ):
                 self.assertEqual(main(["run", "--config", str(config_path)]), 0)
+                ticketing_environment.assert_not_called()
             print_summary.assert_called_once()
 
 
