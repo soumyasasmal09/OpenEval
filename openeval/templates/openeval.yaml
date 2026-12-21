@@ -9,6 +9,10 @@ target:
   factory: integration:create_target
   # Non-secret settings passed to the target factory.
   options: {}
+  # Optional catalog factory; validates dataset tool names and expected arguments.
+  tools:
+    factory: integration:describe_tools
+    options: {}
 checker:
   # Factory returning a checker for the rules declared in your cases.
   factory: openeval.evaluators.generic:create_tool_flow_checker

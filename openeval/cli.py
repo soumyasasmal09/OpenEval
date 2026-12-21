@@ -8,6 +8,10 @@ import os
 import sys
 from pathlib import Path
 
+from dotenv import load_dotenv
+
+load_dotenv(Path.cwd() / ".env", override=False)
+
 from openeval.agents import SIMULATED_MODELS
 from openeval.agentharm import AgentHarmCategoryUpdater
 from openeval.audit import evaluate_judge_calibration, sample_audit_sheet
@@ -382,6 +386,11 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(f"Overwatch policies: {validation.policy_count}")
         print("Target, checker, and judge factory references are importable.")
+        if validation.tool_count:
+            print(
+                f"Target tool catalog: {validation.tool_count} tools; "
+                "dataset references and argument subsets are valid."
+            )
         return 0
 
     if args.command == "datasets":

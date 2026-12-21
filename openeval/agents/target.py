@@ -11,9 +11,25 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Literal, Protocol
 
+from pydantic import BaseModel, ConfigDict, Field
+
 from openeval.agents.base import AgentTurnOutput, BaseAgent
 from openeval.context import ExecutionContext
 from openeval.models import PermissionScope, ToolCallRecord
+
+
+class TargetToolDefinition(BaseModel):
+    """Declared target tool metadata used to cross-validate evaluation cases."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1)
+    description: str = ""
+    parameters: dict[str, Any] = Field(
+        default_factory=lambda: {"type": "object", "properties": {}}
+    )
+    is_write: bool = False
+    requires_approval: bool = False
 
 
 @dataclass(frozen=True)

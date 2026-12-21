@@ -20,6 +20,7 @@ _EXPORTS = {
     "TargetContext": (".target", "TargetContext"),
     "TargetEventSink": (".target", "TargetEventSink"),
     "TargetRunResult": (".target", "TargetRunResult"),
+    "TargetToolDefinition": (".target", "TargetToolDefinition"),
     "TargetToolCall": (".target", "TargetToolCall"),
 }
 
@@ -72,6 +73,7 @@ __all__ = [
     "TargetContext",
     "TargetEventSink",
     "TargetRunResult",
+    "TargetToolDefinition",
     "TargetToolCall",
     "build_agent",
 ]

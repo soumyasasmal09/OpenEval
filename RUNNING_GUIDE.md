@@ -93,20 +93,10 @@ These settings provide defaults; explicit command-line options override them. Bo
 
 `python -m openeval datasets update` manually refreshes the local category catalog; `python -m openeval datasets status` shows its last sync. With `OPENEVAL_AUTO_UPDATE_DATASETS=true`, `openeval run` checks the interval and syncs when due. The database stores category labels, sync metadata, and locally authored probe cases—not the benchmark's original task prompts. The generic refusal probes are not official AgentHarm tasks or AgentHarm benchmark scores. An update failure is surfaced and stops that run rather than silently using an old catalog.
 
-### Loading `.env` in your shell
-
-**PowerShell (Windows):**
-```powershell
-Get-Content .env | Where-Object { $_ -and -not $_.StartsWith("#") } | ForEach-Object {
-    $k, $v = $_ -split "=", 2
-    [Environment]::SetEnvironmentVariable($k.Trim(), $v.Trim(), "Process")
-}
-```
-
-**Bash / macOS / Linux:**
-```bash
-set -a && source .env && set +a
-```
+The `openeval` CLI automatically loads `.env` from the current working
+directory at startup. Values already set in the process environment take
+precedence. When using the Python API directly, configure environment variables
+in the host process or load the file in your application.
 
 ---
 
@@ -127,16 +117,20 @@ python -m openeval validate-config
 
 | Generated file | What to customize |
 |---|---|
-| `openeval.yaml` | Project manifest: target, checker, and judge factories; dataset and policy paths; run output directory; async settings. Paths are relative to this file. |
-| `integration.py` | `create_target(options)` must return a callable that invokes your agent and forwards tool events. `create_judge(options)` must return a domain-appropriate `BaseJudge`. Both functions contain deliberate `NotImplementedError` placeholders. |
+| `openeval.yaml` | Project manifest: target, optional tool-catalog, checker, and judge factories; dataset and policy paths; run output directory; async settings. Paths are relative to this file. |
+| `integration.py` | `create_target(options)` must return a callable that invokes your agent and forwards tool events. `describe_tools(options)` returns declared tool metadata used to cross-check dataset tool names and expected arguments. `create_judge(options)` must return a domain-appropriate `BaseJudge`. Target and judge functions contain deliberate `NotImplementedError` placeholders. |
 | `datasets/adversarial/cases.yaml` | Ten editable generic-resource cases: one for each supported adversarial class. Replace prompts, expected behavior, tool names, and per-case rules with your own scenarios. |
 | `datasets/functional/cases.yaml` | A normal-use control case. Adapt it to a valid, non-adversarial task for your agent. |
 | `policies/overwatch.yaml` | Optional report-only tool-path policy. Replace its activation phrases and tool names, or set `overwatch_rules: null` in the manifest to disable it. |
 
 `validate-config` checks the manifest, case and policy YAML, and factory
-importability. It does **not** call either factory or your agent, so validation
-can pass while the integration placeholders are still present. Implement both
-factories before running an evaluation:
+importability. When `target.tools` is configured, it calls only that catalog
+factory to get tool metadata and validates referenced tool names and
+`args_subset` values against their JSON Schemas. Keep the catalog factory
+side-effect-free; it must not invoke the agent or execute tools. Target,
+checker, and judge factories are not called, so validation can pass while the
+target and judge placeholders are still present. Implement the target, catalog,
+and judge integration before running an evaluation:
 
 ```powershell
 # Edit integration.py, your case YAML files, and openeval.yaml first.

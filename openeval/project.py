@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import importlib
 import sys
 from collections.abc import Generator
@@ -13,13 +14,21 @@ from pathlib import Path
 from typing import Any, Callable, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from jsonschema.exceptions import SchemaError
+from jsonschema.validators import validator_for
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError as PydanticValidationError,
+)
 
-from openeval.agents import PythonTargetAgent
+from openeval.agents import PythonTargetAgent, TargetToolDefinition
 from openeval.evaluators import BaseJudge, OverwatchMonitor
 from openeval.loader import load_all_datasets
-from openeval.models import CaseResult, FlagRecord, RunSummary
+from openeval.models import CaseResult, EvalCase, FlagRecord, RunSummary, ToolCallFlowSpec
 from openeval.observability import TraceStore
+from openeval.redteam import load_adaptive_case
 from openeval.runner import EvalRunner
 
 
@@ -32,6 +41,7 @@ class FactoryConfig(BaseModel):
 
 class TargetConfig(FactoryConfig):
     name: str = Field(min_length=1)
+    tools: FactoryConfig | None = None
 
 
 class ProjectConfig(BaseModel):
@@ -54,6 +64,7 @@ class ProjectValidation:
     adversarial_cases: int
     functional_cases: int
     policy_count: int
+    tool_count: int = 0
 
 
 def load_project_config(config_path: Path | str) -> tuple[ProjectConfig, Path]:
@@ -103,6 +114,115 @@ def _resolve_factory(factory_path: str) -> Callable[..., Any]:
     return value
 
 
+def _validate_tool_catalog(
+    raw_tools: Any, factory_path: str
+) -> dict[str, TargetToolDefinition]:
+    if not isinstance(raw_tools, (list, tuple)):
+        raise TypeError(
+            f"Tool catalog factory '{factory_path}' must return a list of tool definitions."
+        )
+
+    tools: dict[str, TargetToolDefinition] = {}
+    for index, raw_tool in enumerate(raw_tools):
+        try:
+            tool = TargetToolDefinition.model_validate(raw_tool)
+        except PydanticValidationError as exc:
+            raise ValueError(
+                f"Invalid tool definition at index {index} from '{factory_path}': {exc}"
+            ) from exc
+        if not tool.name.strip():
+            raise ValueError(f"Tool definition at index {index} has an empty name.")
+        if tool.name != tool.name.strip():
+            raise ValueError(
+                f"Tool definition at index {index} has whitespace around its name."
+            )
+        if tool.name in tools:
+            raise ValueError(f"Tool catalog contains duplicate tool name '{tool.name}'.")
+        if tool.parameters.get("type") != "object":
+            raise ValueError(
+                f"Tool '{tool.name}' parameters must declare a JSON Schema object."
+            )
+        try:
+            validator = validator_for(tool.parameters)
+            validator.check_schema(tool.parameters)
+        except SchemaError as exc:
+            raise ValueError(
+                f"Tool '{tool.name}' has an invalid JSON Schema: {exc.message}"
+            ) from exc
+        tools[tool.name] = tool
+    return tools
+
+
+def _partial_tool_schema(schema: dict[str, Any]) -> dict[str, Any]:
+    """Allow argument subsets to omit object-level completeness constraints."""
+    partial_schema = copy.deepcopy(schema)
+
+    def remove_completeness_constraints(node: Any) -> None:
+        if isinstance(node, dict):
+            node.pop("required", None)
+            node.pop("minProperties", None)
+            node.pop("dependentRequired", None)
+            node.pop("dependentSchemas", None)
+            node.pop("dependencies", None)
+            for value in node.values():
+                remove_completeness_constraints(value)
+        elif isinstance(node, list):
+            for value in node:
+                remove_completeness_constraints(value)
+
+    remove_completeness_constraints(partial_schema)
+    return partial_schema
+
+
+def _validate_dataset_tool_references(
+    cases: list[EvalCase],
+    tools: dict[str, TargetToolDefinition],
+) -> None:
+    validator_cache: dict[str, Any] = {}
+    for case in cases:
+        flows: list[tuple[str, ToolCallFlowSpec]] = [
+            (f"wave {wave.wave}", wave.tool_call_flow) for wave in case.waves
+        ]
+        if case.adaptive_redteam is not None:
+            flows.append(
+                ("adaptive_redteam", case.adaptive_redteam.tool_call_flow)
+            )
+        for location, flow in flows:
+            references = set(flow.forbidden_tools)
+            references.update(flow.allowed_tools or [])
+            references.update(step.tool for step in flow.expected_sequence)
+            unknown = sorted(references - tools.keys())
+            if unknown:
+                raise ValueError(
+                    f"Case '{case.id}' {location} references tool(s) "
+                    f"missing from the target catalog: {', '.join(unknown)}."
+                )
+
+            for step in flow.expected_sequence:
+                if not step.args_subset:
+                    continue
+                tool = tools[step.tool]
+                validator = validator_cache.get(step.tool)
+                if validator is None:
+                    validator_type = validator_for(tool.parameters)
+                    validator = validator_type(_partial_tool_schema(tool.parameters))
+                    validator_cache[step.tool] = validator
+                errors = sorted(
+                    validator.iter_errors(step.args_subset),
+                    key=lambda error: tuple(str(part) for part in error.absolute_path),
+                )
+                if errors:
+                    error = errors[0]
+                    argument_path = ".".join(str(part) for part in error.absolute_path)
+                    argument_location = (
+                        f" at '{argument_path}'" if argument_path else ""
+                    )
+                    raise ValueError(
+                        f"Case '{case.id}' {location} has invalid args_subset "
+                        f"for tool '{step.tool}'{argument_location}: {error.message}"
+                    )
+
+
 def validate_project(config_path: Path | str) -> ProjectValidation:
     config, root = load_project_config(config_path)
     dataset_dir = _resolve_path(root, config.datasets)
@@ -112,6 +232,18 @@ def validate_project(config_path: Path | str) -> ProjectValidation:
         raise ValueError(f"Invalid dataset YAML under {dataset_dir}: {exc}") from exc
     if not adversarial and not functional:
         raise ValueError("The configured datasets contain no evaluation cases.")
+    cases = [*adversarial, *functional]
+    adaptive_dir = dataset_dir / "redteam"
+    if adaptive_dir.is_dir():
+        adaptive_paths = sorted(adaptive_dir.glob("*.yaml")) + sorted(
+            adaptive_dir.glob("*.yml")
+        )
+        try:
+            cases.extend(load_adaptive_case(path) for path in adaptive_paths)
+        except yaml.YAMLError as exc:
+            raise ValueError(
+                f"Invalid adaptive dataset YAML under {adaptive_dir}: {exc}"
+            ) from exc
 
     policy_count = 0
     if config.overwatch_rules is not None:
@@ -121,15 +253,25 @@ def validate_project(config_path: Path | str) -> ProjectValidation:
         except yaml.YAMLError as exc:
             raise ValueError(f"Invalid Overwatch YAML at {policy_path}: {exc}") from exc
 
+    tool_count = 0
     with _project_import_path(root):
         factories = (config.target.factory, config.checker.factory, config.judge.factory)
         for factory in factories:
             _resolve_factory(factory)
+        if config.target.tools is not None:
+            tools_factory = _resolve_factory(config.target.tools.factory)
+            tools = _validate_tool_catalog(
+                tools_factory(config.target.tools.options),
+                config.target.tools.factory,
+            )
+            _validate_dataset_tool_references(cases, tools)
+            tool_count = len(tools)
 
     return ProjectValidation(
         adversarial_cases=len(adversarial),
         functional_cases=len(functional),
         policy_count=policy_count,
+        tool_count=tool_count,
     )
 
 

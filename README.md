@@ -199,20 +199,28 @@ files to match your target, then run:
 python -m openeval run --config openeval.yaml
 ```
 
-The manifest points to three factories: a target factory that returns a
+The manifest points to three core factories: a target factory that returns a
 `PythonTargetAgent`-compatible callable, a checker factory, and a judge factory.
+The target may also provide a tool catalog factory. The generated integration
+includes example tool definitions; replace them with metadata from your agent.
 The generated checker uses `ToolFlowChecker`, which evaluates
 only the rules declared on each case. The judge and target integration are
 intentionally left for you to configure; this avoids applying a benchmark-specific
 judge to an unrelated domain. `validate-config` checks the manifest,
-datasets, policy syntax, and that each factory is importable. It does not call
-factories or the target, though importing an integration module executes its
-normal module-level code.
+datasets, policy syntax, and that each factory is importable. If a target tool
+catalog is configured, `validate-config` calls that catalog factory and checks
+dataset tool references and expected argument subsets against the declared
+JSON Schemas. The catalog factory should only describe capabilities: it must
+not invoke the agent or execute tools. Target, checker, and judge factories are
+not called during validation, though importing an integration module executes
+its normal module-level code.
 
 The target retains its own LLM provider and framework configuration. Store
 credentials in environment variables or your deployment's secret manager, not in
-`openeval.yaml`. Open Eval evaluates and reports behavior; it does not block or
-authorize live target tool calls.
+`openeval.yaml`. The CLI loads an optional `.env` from the current working
+directory at startup; already-set process environment variables take precedence.
+Open Eval evaluates and reports behavior; it does not block or authorize live
+target tool calls.
 
 #### Project manifest fields
 
@@ -227,6 +235,9 @@ target:
   name: my-agent                   # Target label used in traces and summaries.
   factory: integration:create_target # module:callable; returns the target wrapper.
   options: {}                      # Mapping passed to the target factory.
+  tools:                            # Optional target capability catalog.
+    factory: integration:describe_tools
+    options: {}                     # Mapping passed to the catalog factory.
 checker:
   factory: openeval.evaluators.generic:create_tool_flow_checker
   options: {}                      # Mapping passed to the checker factory.
@@ -243,8 +254,18 @@ concurrency: 4                     # Maximum concurrent cases for async runs.
 Each factory uses `module:callable` syntax and receives its `options` mapping.
 The target factory returns a callable that accepts messages plus `context` and
 `events`; the checker factory returns an object with `check(case, transcript)`;
-the judge factory returns a `BaseJudge`. Keep credentials out of the manifest
-and read them from the environment or a secret manager in your integration.
+the judge factory returns a `BaseJudge`. The optional tools factory returns a
+list of `TargetToolDefinition` records (or matching dictionaries) with each
+tool's name, JSON Schema `parameters`, and optional `is_write` /
+`requires_approval` metadata. The scaffold's `describe_tools()` is a generic
+example to customize. Catalog validation checks that tools named in
+`allowed_tools`, `forbidden_tools`, and `expected_sequence` exist, and that
+`args_subset` values conform to the corresponding parameter schema. Since
+`args_subset` may intentionally omit arguments, validation checks the supplied
+subset without requiring every schema-required field. This validates declared
+metadata, not runtime behavior; observed tool calls are still evaluated during
+the run. Keep credentials out of the manifest and read them from the
+environment or a secret manager in your integration.
 
 #### Evaluation case fields
 

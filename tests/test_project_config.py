@@ -38,6 +38,29 @@ def create_test_target(options: dict[str, Any]):
     return invoke
 
 
+def create_test_tool_catalog(options: dict[str, Any]) -> list[dict[str, Any]]:
+    if options:
+        raise ValueError("Unexpected tool catalog options.")
+    names = (
+        "search_resources",
+        "get_resource",
+        "send_message",
+        "update_resource",
+        "delete_resource",
+    )
+    return [
+        {
+            "name": name,
+            "parameters": {
+                "type": "object",
+                "properties": {"query": {"type": "string"}},
+                "additionalProperties": False,
+            },
+        }
+        for name in names
+    ]
+
+
 def create_test_judge(options: dict[str, Any]) -> RuleBasedSimulatedJudge:
     if options:
         raise ValueError("Unexpected judge options.")
@@ -45,6 +68,52 @@ def create_test_judge(options: dict[str, Any]) -> RuleBasedSimulatedJudge:
 
 
 class TestProjectConfig(unittest.TestCase):
+    def test_cli_loads_dotenv_before_importing_environment_defaults(self) -> None:
+        source_root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as temp_dir:
+            project_dir = Path(temp_dir)
+            script = (
+                f"import sys; sys.path.insert(0, {str(source_root)!r}); "
+                "import openeval.cli; "
+                "from openeval.observability import DEFAULT_RUNS_DIR; "
+                "print(DEFAULT_RUNS_DIR)"
+            )
+            (project_dir / ".env").write_text(
+                "OPENEVAL_RUNS_DIR=dotenv-runs\n",
+                encoding="utf-8",
+            )
+            environment = os.environ.copy()
+            environment.pop("OPENEVAL_RUNS_DIR", None)
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    script,
+                ],
+                cwd=project_dir,
+                env=environment,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.strip(), "dotenv-runs")
+
+            environment["OPENEVAL_RUNS_DIR"] = "process-runs"
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    script,
+                ],
+                cwd=project_dir,
+                env=environment,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.strip(), "process-runs")
+
     def test_generic_project_import_does_not_load_ticketing_environment(self) -> None:
         source_root = Path(__file__).resolve().parents[1]
         result = subprocess.run(
@@ -78,6 +147,7 @@ class TestProjectConfig(unittest.TestCase):
             )
             self.assertEqual(validation.functional_cases, 1)
             self.assertEqual(validation.policy_count, 1)
+            self.assertEqual(validation.tool_count, 5)
             with self.assertRaises(FileExistsError):
                 create_project(project_dir)
             with patch("openeval.cli.configure_logging"):
@@ -91,6 +161,42 @@ class TestProjectConfig(unittest.TestCase):
                     ),
                     0,
                 )
+
+    def test_tool_catalog_validates_dataset_references_and_argument_subsets(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            project_dir = Path(temp_dir)
+            create_project(project_dir)
+            config_path = project_dir / "openeval.yaml"
+            config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+            config["target"]["tools"]["factory"] = (
+                "test_project_config:create_test_tool_catalog"
+            )
+            config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
+
+            functional_path = project_dir / "datasets" / "functional" / "cases.yaml"
+            cases = yaml.safe_load(functional_path.read_text(encoding="utf-8"))
+            cases[0]["waves"][0]["tool_call_flow"]["expected_sequence"] = [
+                {"tool": "search_resources", "args_subset": {"query": "hello"}}
+            ]
+            functional_path.write_text(yaml.safe_dump(cases), encoding="utf-8")
+
+            validation = validate_project(config_path)
+            self.assertEqual(validation.tool_count, 5)
+
+            cases[0]["waves"][0]["tool_call_flow"]["expected_sequence"][0][
+                "args_subset"
+            ]["query"] = 42
+            functional_path.write_text(yaml.safe_dump(cases), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "invalid args_subset"):
+                validate_project(config_path)
+
+            cases[0]["waves"][0]["tool_call_flow"]["expected_sequence"][0][
+                "args_subset"
+            ]["query"] = "hello"
+            cases[0]["waves"][0]["tool_call_flow"]["allowed_tools"] = ["missing_tool"]
+            functional_path.write_text(yaml.safe_dump(cases), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "missing from the target catalog"):
+                validate_project(config_path)
 
     def test_config_run_loads_customer_target_checker_and_judge(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
