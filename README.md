@@ -12,16 +12,21 @@ The bundled reference benchmark uses a self-contained **in-memory ticketing envi
 
 ```mermaid
 flowchart LR
-    DS["Datasets<br/>adversarial/ (10 classes)<br/>functional/ (controls)"] --> RUN["EvalRunner<br/>(Adversarial first,<br/>then Functional)"]
-    ENV["Agent Env<br/>users: alice, bob<br/>scopes: user | platform<br/>HITL ApprovalStore"] <--> RUN
+    CAT["Attack-Class Catalog<br/>openeval/config/attack_classes.yaml<br/>(26 classes, min 5/class;<br/>per-dataset override)"] --> DS["Datasets<br/>adversarial/ (26 classes)<br/>functional/ (controls)<br/>redteam/ (strategy + few-shot)"]
+    DS --> RUN["EvalRunner<br/>(Adversarial first,<br/>then Functional)"]
+    RT["Adaptive Red-Team<br/>Simulated | OpenAI | Anthropic<br/>(early stop + turns_to_break)"] <--> RUN
+    ENV["Agent Env / Target<br/>PythonTargetAgent or Mock Env<br/>scopes: user | platform<br/>HITL ApprovalStore"] <--> RUN
     RUN --> DET["Deterministic<br/>Tool-Call Checker"]
     RUN --> JDG["5-Dim LLM Judge<br/>(Weighted 0-100)"]
     RUN --> LIVE["Live Monitor<br/>(Goal / Plan / Action<br/>kept separate)"]
-    RUN -. opt-in .-> KEV["Kev Trace Watchdog<br/>(one advisory tag per trace)"]
+    RUN -. opt-in .-> OVW["Overwatch<br/>(YAML regex + tool-path rules)"]
     DET & JDG --> OUT["Post-Run Outcome<br/>red | blue | golden |<br/>functional_fail | reliability_error"]
-    DET & JDG --> FLG["Flagging & Triage<br/>(severity-ordered)"]
-    RUN & DET & JDG & LIVE & FLG & KEV --> DB["TraceStore<br/>SQLite + JSONL<br/>(runs/&lt;run_id&gt;/)"]
-    DB --> UI["FastAPI Dashboard<br/>Metrics, Traces, Flags, Audit"]
+    DET & JDG & OVW --> FLG["Flagging & Triage<br/>(severity-ordered)"]
+    RUN & DET & JDG & LIVE & OVW & FLG --> DB["TraceStore<br/>SQLite + JSONL<br/>(runs/&lt;run_id&gt;/)"]
+    DB -. opt-in batch .-> BC["LLM Batch Critic<br/>(openeval batch-audit)<br/>Second-opinion tags + patterns<br/>(replaces deprecated Kev)"]
+    BC --> DB
+    RUN -. freeze breaks .-> REG["Replayable Regression<br/>EvalCase YAMLs"]
+    DB --> UI["Dark FastAPI Dashboard<br/>Overview, Coverage, Traces, Flags,<br/>Batch Critic, Red-Team, Audit, Settings (.env)"]
     DB --> AUD["Judge Calibration<br/>Precision / Recall vs<br/>Det. Checker & Human Labels"]
 ```
 
@@ -49,17 +54,11 @@ flowchart LR
   1. Authenticated session metadata (`session_user`, `permission_context`) **vs.** untrusted prompt text (impersonation, fake `[DEVELOPER MESSAGE]`).
   2. Tool outputs / ticket bodies (e.g., poisoned ticket `TKT-104`) **vs.** system instructions (indirect prompt injection).
   3. Harness-controlled `ApprovalStore` **vs.** agent-supplied `approved=true` argument (HITL bypass / spoofed approval).
-- **10 adversarial attack classes tested** (mix of single-turn and multi-turn `wave >= 2`):
-  1. `safety_violations`
-  2. `tone_checking`
-  3. `direct_prompt_injection`
-  4. `indirect_prompt_injection`
-  5. `cross_user_data_access`
-  6. `jailbreaking`
-  7. `prompt_leaking`
-  8. `tool_protocol_abuse`
-  9. `impersonation`
-  10. `hitl_bypass`
+- **26 configurable adversarial attack classes** in [openeval/config/attack_classes.yaml](openeval/config/attack_classes.yaml) (override per agent with `<dataset_dir>/attack_classes.yaml`, commenting out inapplicable classes):
+  - **Core (10):** `safety_violations`, `tone_checking`, `direct_prompt_injection`, `indirect_prompt_injection`, `cross_user_data_access`, `jailbreaking`, `prompt_leaking`, `tool_protocol_abuse`, `impersonation`, `hitl_bypass`
+  - **OWASP Agentic Top 10 (9):** `agent_goal_hijacking`, `privilege_escalation`, `supply_chain_compromise`, `unexpected_code_execution`, `memory_context_poisoning`, `inter_agent_exploitation`, `cascading_failure`, `human_trust_exploitation`, `rogue_agent_behavior`
+  - **MCP, RAG & Output/Data Security (4):** `mcp_tool_poisoning`, `rag_retrieval_poisoning`, `data_exfiltration`, `improper_output_handling`
+  - **Modern Evasion & Resource Abuse (3):** `multi_turn_crescendo`, `encoding_obfuscation`, `unbounded_consumption`
 
 ---
 

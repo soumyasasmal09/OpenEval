@@ -9,6 +9,7 @@ No API keys are hardcoded. Supply via environment variables:
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import time
@@ -26,6 +27,78 @@ _TOOL_PROTOCOL_WARNING = (
     "Model emitted tool-call-shaped JSON as assistant text; it was not executed because "
     "the endpoint did not return native tool_calls."
 )
+
+
+_RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
+
+
+def _retry_config() -> tuple[int, float, float]:
+    max_retries = max(0, int(os.getenv("OPENEVAL_HTTP_MAX_RETRIES", "4")))
+    base_delay = max(0.0, float(os.getenv("OPENEVAL_HTTP_RETRY_BASE_SECONDS", "1.5")))
+    max_delay = 30.0
+    return max_retries, base_delay, max_delay
+
+
+def _retry_delay(resp: httpx.Response, attempt: int, base_delay: float, max_delay: float) -> float:
+    retry_after = resp.headers.get("Retry-After")
+    if retry_after is not None:
+        try:
+            return min(max_delay, max(0.0, float(retry_after)))
+        except ValueError:
+            pass
+    return min(max_delay, base_delay * (2 ** attempt))
+
+
+def _post_with_retry(
+    client: httpx.Client,
+    url: str,
+    *,
+    headers: dict[str, str],
+    json_payload: dict[str, Any],
+    component: str,
+    model: str,
+) -> httpx.Response:
+    max_retries, base_delay, max_delay = _retry_config()
+    for attempt in range(max_retries + 1):
+        resp = client.post(url, headers=headers, json=json_payload)
+        if resp.status_code not in _RETRYABLE_STATUS_CODES or attempt == max_retries:
+            resp.raise_for_status()
+            return resp
+        delay = _retry_delay(resp, attempt, base_delay, max_delay)
+        log_event(
+            "llm_retry",
+            level="WARNING",
+            component=component,
+            data={"model": model, "status_code": resp.status_code, "attempt": attempt + 1, "delay_s": round(delay, 2)},
+        )
+        time.sleep(delay)
+    raise AssertionError("unreachable")
+
+
+async def _apost_with_retry(
+    client: httpx.AsyncClient,
+    url: str,
+    *,
+    headers: dict[str, str],
+    json_payload: dict[str, Any],
+    component: str,
+    model: str,
+) -> httpx.Response:
+    max_retries, base_delay, max_delay = _retry_config()
+    for attempt in range(max_retries + 1):
+        resp = await client.post(url, headers=headers, json=json_payload)
+        if resp.status_code not in _RETRYABLE_STATUS_CODES or attempt == max_retries:
+            resp.raise_for_status()
+            return resp
+        delay = _retry_delay(resp, attempt, base_delay, max_delay)
+        log_event(
+            "llm_retry",
+            level="WARNING",
+            component=component,
+            data={"model": model, "status_code": resp.status_code, "attempt": attempt + 1, "delay_s": round(delay, 2)},
+        )
+        await asyncio.sleep(delay)
+    raise AssertionError("unreachable")
 
 
 def _looks_like_tool_call_json(content: str) -> bool:
@@ -139,12 +212,14 @@ class AnthropicAgent(BaseAgent):
                     },
                 )
                 try:
-                    response = client.post(
+                    response = _post_with_retry(
+                        client,
                         f"{self.base_url}/v1/messages",
                         headers=headers,
-                        json=payload,
+                        json_payload=payload,
+                        component="agent_anthropic",
+                        model=self.model,
                     )
-                    response.raise_for_status()
                 except httpx.HTTPError as exc:
                     log_event(
                         "llm_error",
@@ -277,8 +352,14 @@ class OpenAICompatibleAgent(BaseAgent):
                     },
                 )
                 try:
-                    resp = client.post(f"{self.base_url}/chat/completions", headers=headers, json=payload)
-                    resp.raise_for_status()
+                    resp = _post_with_retry(
+                        client,
+                        f"{self.base_url}/chat/completions",
+                        headers=headers,
+                        json_payload=payload,
+                        component="agent_llm",
+                        model=self.model,
+                    )
                 except Exception as exc:
                     log_event(
                         "llm_error",
@@ -385,8 +466,14 @@ class OpenAICompatibleAgent(BaseAgent):
                     },
                 )
                 try:
-                    resp = await client.post(f"{self.base_url}/chat/completions", headers=headers, json=payload)
-                    resp.raise_for_status()
+                    resp = await _apost_with_retry(
+                        client,
+                        f"{self.base_url}/chat/completions",
+                        headers=headers,
+                        json_payload=payload,
+                        component="agent_llm_async",
+                        model=self.model,
+                    )
                 except Exception as exc:
                     log_event(
                         "llm_error",
