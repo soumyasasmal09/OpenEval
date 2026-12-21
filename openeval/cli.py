@@ -51,6 +51,33 @@ def _env_optional_path(name: str) -> Path | None:
     return Path(value) if value else None
 
 
+_BANNER_SKIP_COMMANDS = frozenset({"audit", "batch-audit", "logs"})
+
+
+def _print_banner(force: bool = False) -> None:
+    if not force:
+        if os.getenv("OPENEVAL_NO_BANNER", "").strip().lower() in {"1", "true", "yes", "on"}:
+            return
+        if not sys.stdout.isatty():
+            return
+    orange = "\033[38;5;208m"
+    purple = "\033[38;5;141m"
+    cyan = "\033[38;5;81m"
+    green = "\033[38;5;78m"
+    muted = "\033[38;5;246m"
+    reset = "\033[0m"
+    art = f"""
+{orange}   ___                   {cyan} _____            _ {reset}
+{orange}  / _ \\ _ __   ___ _ __  {cyan}| ____|_   ____ _| |{reset}
+{purple} | | | | '_ \\ / _ \\ '_ \\ {cyan}|  _| \\ \\ / / _` | |{reset}
+{purple} | |_| | |_) |  __/ | | |{cyan}| |___ \\ V / (_| | |{reset}
+{cyan}  \\___/| .__/ \\___|_| |_|{cyan}|_____| \\_/ \\__,_|_|{reset}
+{cyan}       |_| {reset}{muted} :: OpenEval - Opensource Agent Evaluation Framework  (v0.1.0){reset}
+{green}  [>] 26 Attack Classes  |  Adaptive Red-Team  |  Live GPA  |  Zero-Trust Guardrails{reset}
+"""
+    print(art)
+
+
 def _print_summary(summary) -> None:
     print(f"\n=== Run Summary: {summary.run_id} ===")
     print(f"Model:                  {summary.model_name}")
@@ -356,6 +383,8 @@ def main(argv: list[str] | None = None) -> int:
     p_log.add_argument("--tail", type=int, default=50)
 
     args = parser.parse_args(argv)
+    if args.command not in _BANNER_SKIP_COMMANDS:
+        _print_banner()
     if args.command == "run" and args.config is not None:
         if hasattr(args, "redact_global_logs"):
             redact_sensitive = args.redact_global_logs

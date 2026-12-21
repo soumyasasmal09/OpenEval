@@ -49,12 +49,16 @@
 
   header {
     display: flex; align-items: center; justify-content: space-between; gap: 16px;
-    padding: 16px 28px;
-    background: rgba(10, 16, 27, 0.85);
+    padding: 14px 28px;
+    flex-wrap: wrap;
+    background: rgba(10, 16, 27, 0.90);
     backdrop-filter: blur(12px);
     border-bottom: 1px solid var(--border);
+  }
+  .top-chrome {
     position: sticky; top: 0; z-index: 20;
   }
+  #runSelect { max-width: 340px; min-width: 180px; }
   header h1 {
     margin: 0; font-size: 18px; font-weight: 700; letter-spacing: 0.2px;
     background: linear-gradient(90deg, #f8fafc 0%, #93c5fd 60%, #a5b4fc 100%);
@@ -90,11 +94,11 @@
   button.secondary:hover { background: var(--panel-hover); border-color: var(--accent); }
 
   nav {
-    display: flex; gap: 6px; padding: 10px 28px;
-    background: rgba(8, 12, 22, 0.92);
+    display: flex; gap: 6px; padding: 9px 28px;
+    background: rgba(8, 12, 22, 0.94);
     border-bottom: 1px solid var(--border);
     flex-wrap: wrap;
-    position: sticky; top: 69px; z-index: 15;
+    align-items: center;
     backdrop-filter: blur(10px);
   }
   nav button {
@@ -111,7 +115,8 @@
   }
 
   main { padding: 24px 28px 40px; max-width: 1460px; margin: 0 auto; }
-  .grid { display: grid; gap: 18px; }
+  .grid { display: grid; gap: 18px; align-items: stretch; }
+  .grid > * { min-width: 0; }
   .kpis { grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); margin-bottom: 20px; }
   .card {
     background: linear-gradient(180deg, rgba(20, 30, 51, 0.65) 0%, rgba(14, 21, 36, 0.92) 100%);
@@ -119,6 +124,8 @@
     border-radius: var(--radius);
     padding: 18px;
     box-shadow: var(--shadow);
+    overflow-x: auto;
+    min-width: 0;
     transition: border-color 0.2s ease, transform 0.2s ease;
   }
   .card:hover { border-color: var(--border-strong); }
@@ -135,7 +142,11 @@
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th, td {
     text-align: left; padding: 10px 12px;
-    border-bottom: 1px solid var(--border); vertical-align: top;
+    border-bottom: 1px solid var(--border); vertical-align: middle;
+  }
+  td code { word-break: break-word; }
+  .badge {
+    white-space: nowrap;
   }
   th {
     color: var(--muted); font-weight: 700; font-size: 11px;
@@ -191,12 +202,28 @@
 </style>
 </head>
 <body>
+<div class="top-chrome">
 <header>
-  <div>
-    <h1>Open Eval — Tool-Using Agent Security Dashboard</h1>
-    <div class="sub">Dual Permission Contexts &bull; Deterministic Tool Checker &bull; 5-Dim LLM Judge &bull; Trace &amp; Audit Pipeline</div>
+  <div style="display:flex;align-items:center;gap:14px;min-width:0;">
+    <svg width="40" height="40" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="Open Eval Logo" style="flex-shrink:0;filter:drop-shadow(0 0 10px rgba(56,189,248,0.35));">
+      <defs>
+        <linearGradient id="oeShield" x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#38bdf8"/>
+          <stop offset="55%" stop-color="#818cf8"/>
+          <stop offset="100%" stop-color="#f97316"/>
+        </linearGradient>
+      </defs>
+      <path d="M20 3L5 9.5V19.5C5 28.6 11.4 35.9 20 38C28.6 35.9 35 28.6 35 19.5V9.5L20 3Z" fill="#0e1524" stroke="url(#oeShield)" stroke-width="2.2"/>
+      <path d="M13 15L18 20L13 25" stroke="#38bdf8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+      <line x1="20.5" y1="25" x2="27" y2="25" stroke="#a5b4fc" stroke-width="2.4" stroke-linecap="round"/>
+      <circle cx="26.5" cy="14" r="2.2" fill="#22c55e"/>
+    </svg>
+    <div style="min-width:0;">
+      <h1>OpenEval - Opensource Agent Evaluation Framework</h1>
+      <div class="sub">Stress-test tool-using AI with 26 attack classes, adaptive red-teaming, live GPA telemetry &amp; zero-trust guardrails.</div>
+    </div>
   </div>
-  <div style="display:flex; gap:10px; align-items:center;">
+  <div style="display:flex; gap:10px; align-items:center; flex-shrink:0;">
     <label for="runSelect" style="font-size:12px;color:var(--muted);">Run:</label>
     <select id="runSelect" onchange="onRunChange()"></select>
   </div>
@@ -216,6 +243,7 @@
   <button onclick="showTab('logs', this)">Logs</button>
   <button onclick="showTab('settings', this)">Settings (.env)</button>
 </nav>
+</div>
 
 <main>
   <!-- OVERVIEW -->
