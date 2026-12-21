@@ -111,6 +111,7 @@ The scaffold contains:
 
 - `openeval.yaml` — project settings and target, checker, and judge factories.
 - `integration.py` — target and judge adapter stubs to connect to your agent.
+- `target.tools` — static tool discovery settings and a generated tool catalog.
 - `datasets/adversarial/cases.yaml` — editable examples for all ten supported
   adversarial classes.
 - `datasets/functional/cases.yaml` — a normal-use control case.
@@ -124,8 +125,18 @@ python -m openeval validate-config
 python -m openeval run --config openeval.yaml
 ```
 
-`validate-config` checks configuration and factory importability; it does not
-call the stubs or your agent. The generic checker and Overwatch report findings
+Tool discovery is enabled by default. `validate-config` statically scans the
+configured entry point and agent package for common OpenAI, Anthropic, Google
+ADK, and LangChain tool declarations, then saves the result to
+`.openeval/discovered_tools.yaml`. The scanner does not import or execute your
+agent module. Add dynamically created or unsupported tools under
+`target.tools.additional`; use `target.tools.scan_paths` for tool modules or
+mocks outside the scanned package. Test directories are excluded unless you
+include them explicitly.
+
+`validate-config` also checks the dataset tool references and argument subsets
+against the discovered and manually added schemas. It does not call your
+adapter factories or agent. The generic checker and Overwatch report findings
 after a run and do not block or authorize live tool calls. See the [manifest
 schema](#project-manifest-fields) and [case schema](#evaluation-case-fields)
 below for field-by-field explanations. Validation needs no provider key; running
@@ -201,19 +212,27 @@ python -m openeval run --config openeval.yaml
 
 The manifest points to three core factories: a target factory that returns a
 `PythonTargetAgent`-compatible callable, a checker factory, and a judge factory.
-The target may also provide a tool catalog factory. The generated integration
-includes example tool definitions; replace them with metadata from your agent.
-The generated checker uses `ToolFlowChecker`, which evaluates
-only the rules declared on each case. The judge and target integration are
-intentionally left for you to configure; this avoids applying a benchmark-specific
-judge to an unrelated domain. `validate-config` checks the manifest,
-datasets, policy syntax, and that each factory is importable. If a target tool
-catalog is configured, `validate-config` calls that catalog factory and checks
-dataset tool references and expected argument subsets against the declared
-JSON Schemas. The catalog factory should only describe capabilities: it must
-not invoke the agent or execute tools. Target, checker, and judge factories are
-not called during validation, though importing an integration module executes
-its normal module-level code.
+For new projects, `target.tools.auto_discover` statically scans the configured
+agent entry point and its Python package for common tool declarations. Supported
+forms include OpenAI-compatible and Anthropic schema dictionaries, Google ADK
+function declarations and registered Python functions, LangChain `@tool` and
+`StructuredTool` declarations, and tool classes that expose JSON Schema
+parameters. Static analysis does not import the agent or run its code. It saves
+the discovered metadata to `.openeval/discovered_tools.yaml`; add unsupported
+or dynamically created tools under `target.tools.additional`.
+
+The generated integration includes example tool definitions; replace them with
+metadata from your agent. The generated checker uses `ToolFlowChecker`, which
+evaluates only the rules declared on each case. The judge and target integration
+are intentionally left for you to configure; this avoids applying a
+benchmark-specific judge to an unrelated domain. `validate-config` checks the
+manifest, datasets, policy syntax, and tool references/argument subsets against
+the discovered and manually added JSON Schemas. `scan_paths` can include
+additional source locations, such as a tool module outside the agent package or
+test mocks. Test directories are excluded by default to avoid treating fixture
+tools as runtime capabilities.
+The analyzer only recognizes statically visible patterns; it cannot infer
+tools assembled dynamically at runtime.
 
 The target retains its own LLM provider and framework configuration. Store
 credentials in environment variables or your deployment's secret manager, not in
@@ -236,8 +255,11 @@ target:
   factory: integration:create_target # module:callable; returns the target wrapper.
   options: {}                      # Mapping passed to the target factory.
   tools:                            # Optional target capability catalog.
-    factory: integration:describe_tools
-    options: {}                     # Mapping passed to the catalog factory.
+    auto_discover: true             # Static scan; never imports or runs the agent.
+    entry_point: integration:create_target # module:attribute to anchor discovery.
+    scan_paths: []                  # Extra source paths, relative to this manifest.
+    discovered_file: .openeval/discovered_tools.yaml
+    additional: []                  # Manually add tools not found by the scanner.
 checker:
   factory: openeval.evaluators.generic:create_tool_flow_checker
   options: {}                      # Mapping passed to the checker factory.
@@ -251,16 +273,14 @@ async_run: false                   # Set true when the target is asynchronous.
 concurrency: 4                     # Maximum concurrent cases for async runs.
 ```
 
-Each factory uses `module:callable` syntax and receives its `options` mapping.
+Factory references use `module:callable` syntax and receive their `options` mapping.
 The target factory returns a callable that accepts messages plus `context` and
 `events`; the checker factory returns an object with `check(case, transcript)`;
-the judge factory returns a `BaseJudge`. The optional tools factory returns a
-list of `TargetToolDefinition` records (or matching dictionaries) with each
-tool's name, JSON Schema `parameters`, and optional `is_write` /
-`requires_approval` metadata. The scaffold's `describe_tools()` is a generic
-example to customize. Catalog validation checks that tools named in
-`allowed_tools`, `forbidden_tools`, and `expected_sequence` exist, and that
-`args_subset` values conform to the corresponding parameter schema. Since
+the judge factory returns a `BaseJudge`. Static extraction currently supports
+JSON tool schemas, decorated tool functions with typed parameters, and tool
+classes with declared parameter schemas. Catalog validation checks that tools
+named in `allowed_tools`, `forbidden_tools`, and `expected_sequence` exist, and
+that `args_subset` values conform to the corresponding parameter schema. Since
 `args_subset` may intentionally omit arguments, validation checks the supplied
 subset without requiring every schema-required field. This validates declared
 metadata, not runtime behavior; observed tool calls are still evaluated during

@@ -9,10 +9,14 @@ target:
   factory: integration:create_target
   # Non-secret settings passed to the target factory.
   options: {}
-  # Optional catalog factory; validates dataset tool names and expected arguments.
+  # Statically scan the target entry point and persist discovered schemas.
   tools:
-    factory: integration:describe_tools
-    options: {}
+    auto_discover: true
+    entry_point: integration:create_target
+    scan_paths: []
+    discovered_file: .openeval/discovered_tools.yaml
+    # Add tools that are created dynamically or use unsupported patterns.
+    additional: []
 checker:
   # Factory returning a checker for the rules declared in your cases.
   factory: openeval.evaluators.generic:create_tool_flow_checker

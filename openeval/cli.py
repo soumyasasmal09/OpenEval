@@ -385,11 +385,16 @@ def main(argv: list[str] | None = None) -> int:
             f"{validation.functional_cases} functional."
         )
         print(f"Overwatch policies: {validation.policy_count}")
-        print("Target, checker, and judge factory references are importable.")
+        print("Target, checker, and judge factory references are valid.")
         if validation.tool_count:
             print(
                 f"Target tool catalog: {validation.tool_count} tools; "
                 "dataset references and argument subsets are valid."
+            )
+        if validation.discovered_file is not None:
+            print(
+                f"Statically discovered {validation.discovered_tool_count} tools; "
+                f"catalog saved to {validation.discovered_file}."
             )
         return 0
 

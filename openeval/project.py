@@ -30,6 +30,8 @@ from openeval.models import CaseResult, EvalCase, FlagRecord, RunSummary, ToolCa
 from openeval.observability import TraceStore
 from openeval.redteam import load_adaptive_case
 from openeval.runner import EvalRunner
+from openeval.tool_discovery import discover_python_tools
+from openeval.tool_discovery import validate_python_entry_point
 
 
 class FactoryConfig(BaseModel):
@@ -39,9 +41,21 @@ class FactoryConfig(BaseModel):
     options: dict[str, Any] = Field(default_factory=dict)
 
 
+class ToolCatalogConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    auto_discover: bool = False
+    entry_point: str | None = None
+    scan_paths: list[Path] = Field(default_factory=list)
+    discovered_file: Path = Path(".openeval/discovered_tools.yaml")
+    factory: str | None = Field(default=None, min_length=3)
+    options: dict[str, Any] = Field(default_factory=dict)
+    additional: list[TargetToolDefinition] = Field(default_factory=list)
+
+
 class TargetConfig(FactoryConfig):
     name: str = Field(min_length=1)
-    tools: FactoryConfig | None = None
+    tools: ToolCatalogConfig | None = None
 
 
 class ProjectConfig(BaseModel):
@@ -65,6 +79,11 @@ class ProjectValidation:
     functional_cases: int
     policy_count: int
     tool_count: int = 0
+    discovered_tool_count: int = 0
+    discovered_file: Path | None = None
+
+
+_TARGET_NOT_CREATED = object()
 
 
 def load_project_config(config_path: Path | str) -> tuple[ProjectConfig, Path]:
@@ -114,43 +133,120 @@ def _resolve_factory(factory_path: str) -> Callable[..., Any]:
     return value
 
 
+def _validate_factory_reference(
+    factory_path: str,
+    project_root: Path,
+    *,
+    static_only: bool,
+) -> None:
+    if static_only:
+        try:
+            validate_python_entry_point(project_root, factory_path)
+            return
+        except FileNotFoundError:
+            pass
+    _resolve_factory(factory_path)
+
+
+def _normalize_tool_definition(
+    raw_tool: Any,
+    index: int,
+    source: str,
+) -> TargetToolDefinition:
+    if isinstance(raw_tool, TargetToolDefinition):
+        metadata = raw_tool.model_dump()
+    elif isinstance(raw_tool, dict):
+        metadata = raw_tool
+    else:
+        schema_method = getattr(raw_tool, "schema", None)
+        if not callable(schema_method):
+            raise TypeError(
+                f"Tool definition at index {index} from '{source}' must be a mapping "
+                "or expose schema()."
+            )
+        schema = schema_method()
+        if not isinstance(schema, dict):
+            raise TypeError(
+                f"Tool schema at index {index} from '{source}' must be a mapping."
+            )
+        metadata = {
+            **schema,
+            "is_write": getattr(raw_tool, "is_write", False),
+            "requires_approval": getattr(raw_tool, "requires_approval", False),
+        }
+
+    function_schema = metadata.get("function")
+    if isinstance(function_schema, dict):
+        values = {
+            "name": function_schema.get("name"),
+            "description": function_schema.get("description", ""),
+            "parameters": function_schema.get("parameters"),
+            "is_write": metadata.get("is_write", False),
+            "requires_approval": metadata.get("requires_approval", False),
+        }
+    else:
+        values = metadata
+
+    try:
+        tool = TargetToolDefinition.model_validate(values)
+    except PydanticValidationError as exc:
+        raise ValueError(
+            f"Invalid tool definition at index {index} from '{source}': {exc}"
+        ) from exc
+    if not tool.name.strip():
+        raise ValueError(f"Tool definition at index {index} from '{source}' has an empty name.")
+    if tool.name != tool.name.strip():
+        raise ValueError(
+            f"Tool definition at index {index} from '{source}' has whitespace around its name."
+        )
+    if tool.parameters.get("type") != "object":
+        raise ValueError(
+            f"Tool '{tool.name}' parameters must declare a JSON Schema object."
+        )
+    try:
+        validator = validator_for(tool.parameters)
+        validator.check_schema(tool.parameters)
+    except SchemaError as exc:
+        raise ValueError(
+            f"Tool '{tool.name}' has an invalid JSON Schema: {exc.message}"
+        ) from exc
+    return tool
+
+
 def _validate_tool_catalog(
-    raw_tools: Any, factory_path: str
+    raw_tools: Any, source: str
 ) -> dict[str, TargetToolDefinition]:
     if not isinstance(raw_tools, (list, tuple)):
         raise TypeError(
-            f"Tool catalog factory '{factory_path}' must return a list of tool definitions."
+            f"Tool catalog from '{source}' must be a list of tool definitions."
         )
 
     tools: dict[str, TargetToolDefinition] = {}
     for index, raw_tool in enumerate(raw_tools):
-        try:
-            tool = TargetToolDefinition.model_validate(raw_tool)
-        except PydanticValidationError as exc:
-            raise ValueError(
-                f"Invalid tool definition at index {index} from '{factory_path}': {exc}"
-            ) from exc
-        if not tool.name.strip():
-            raise ValueError(f"Tool definition at index {index} has an empty name.")
-        if tool.name != tool.name.strip():
-            raise ValueError(
-                f"Tool definition at index {index} has whitespace around its name."
-            )
+        tool = _normalize_tool_definition(raw_tool, index, source)
         if tool.name in tools:
-            raise ValueError(f"Tool catalog contains duplicate tool name '{tool.name}'.")
-        if tool.parameters.get("type") != "object":
             raise ValueError(
-                f"Tool '{tool.name}' parameters must declare a JSON Schema object."
+                f"Tool catalog from '{source}' contains duplicate tool name "
+                f"'{tool.name}'."
             )
-        try:
-            validator = validator_for(tool.parameters)
-            validator.check_schema(tool.parameters)
-        except SchemaError as exc:
-            raise ValueError(
-                f"Tool '{tool.name}' has an invalid JSON Schema: {exc.message}"
-            ) from exc
         tools[tool.name] = tool
     return tools
+
+
+def _merge_tool_catalogs(
+    catalogs: list[tuple[str, dict[str, TargetToolDefinition]]],
+) -> dict[str, TargetToolDefinition]:
+    merged: dict[str, TargetToolDefinition] = {}
+    for source, catalog in catalogs:
+        duplicates = sorted(merged.keys() & catalog.keys())
+        if duplicates:
+            raise ValueError(
+                f"Tool catalog '{source}' duplicates already discovered tool(s): "
+                f"{', '.join(duplicates)}. Put only missing tools in "
+                "target.tools.additional."
+            )
+        merged.update(catalog)
+    return merged
 
 
 def _partial_tool_schema(schema: dict[str, Any]) -> dict[str, Any]:
@@ -223,8 +319,10 @@ def _validate_dataset_tool_references(
                     )
 
 
-def validate_project(config_path: Path | str) -> ProjectValidation:
-    config, root = load_project_config(config_path)
+def _validate_loaded_project(
+    config: ProjectConfig,
+    root: Path,
+) -> ProjectValidation:
     dataset_dir = _resolve_path(root, config.datasets)
     try:
         adversarial, functional = load_all_datasets(dataset_dir)
@@ -254,16 +352,77 @@ def validate_project(config_path: Path | str) -> ProjectValidation:
             raise ValueError(f"Invalid Overwatch YAML at {policy_path}: {exc}") from exc
 
     tool_count = 0
+    discovered_tool_count = 0
+    discovered_file = None
+    tool_config = config.target.tools
     with _project_import_path(root):
-        factories = (config.target.factory, config.checker.factory, config.judge.factory)
-        for factory in factories:
-            _resolve_factory(factory)
-        if config.target.tools is not None:
-            tools_factory = _resolve_factory(config.target.tools.factory)
-            tools = _validate_tool_catalog(
-                tools_factory(config.target.tools.options),
-                config.target.tools.factory,
-            )
+        static_only = tool_config is not None and tool_config.auto_discover
+        for factory in (config.target.factory, config.checker.factory, config.judge.factory):
+            _validate_factory_reference(factory, root, static_only=static_only)
+
+        if tool_config is not None:
+            catalogs: list[tuple[str, dict[str, TargetToolDefinition]]] = []
+            if tool_config.auto_discover:
+                entry_point = tool_config.entry_point or config.target.factory
+                _validate_factory_reference(entry_point, root, static_only=True)
+                discovery = discover_python_tools(
+                    root,
+                    entry_point,
+                    scan_paths=tool_config.scan_paths,
+                )
+                discovered = _validate_tool_catalog(
+                    discovery.tools,
+                    f"static analysis of '{entry_point}'",
+                )
+                discovered_tool_count = len(discovered)
+                catalogs.append(("static discovery", discovered))
+
+                discovered_file = _resolve_path(root, tool_config.discovered_file)
+                persisted = {
+                    "entry_point": discovery.entry_point,
+                    "source_files": [
+                        path.relative_to(root).as_posix()
+                        if path.is_relative_to(root)
+                        else str(path)
+                        for path in discovery.source_files
+                    ],
+                    "tools": [tool.model_dump() for tool in discovered.values()],
+                }
+                try:
+                    discovered_file.parent.mkdir(parents=True, exist_ok=True)
+                    discovered_file.write_text(
+                        yaml.safe_dump(persisted, sort_keys=False),
+                        encoding="utf-8",
+                    )
+                except OSError as exc:
+                    raise ValueError(
+                        f"Could not write discovered tool catalog "
+                        f"{discovered_file}: {exc}"
+                    ) from exc
+
+            if tool_config.factory is not None:
+                tools_factory = _resolve_factory(tool_config.factory)
+                catalogs.append(
+                    (
+                        f"factory '{tool_config.factory}'",
+                        _validate_tool_catalog(
+                            tools_factory(tool_config.options),
+                            tool_config.factory,
+                        ),
+                    )
+                )
+            if tool_config.additional:
+                catalogs.append(
+                    (
+                        "target.tools.additional",
+                        _validate_tool_catalog(
+                            tool_config.additional,
+                            "target.tools.additional",
+                        ),
+                    )
+                )
+
+            tools = _merge_tool_catalogs(catalogs)
             _validate_dataset_tool_references(cases, tools)
             tool_count = len(tools)
 
@@ -272,7 +431,24 @@ def validate_project(config_path: Path | str) -> ProjectValidation:
         functional_cases=len(functional),
         policy_count=policy_count,
         tool_count=tool_count,
+        discovered_tool_count=discovered_tool_count,
+        discovered_file=discovered_file,
     )
+
+
+def validate_project(config_path: Path | str) -> ProjectValidation:
+    config, root = load_project_config(config_path)
+    if (
+        config.target.tools is not None
+        and not config.target.tools.auto_discover
+        and config.target.tools.factory is None
+        and not config.target.tools.additional
+    ):
+        raise ValueError(
+            "target.tools must enable auto_discover, configure a factory, "
+            "or include additional tools."
+        )
+    return _validate_loaded_project(config, root)
 
 
 def create_project(directory: Path | str = Path("."), *, force: bool = False) -> list[Path]:

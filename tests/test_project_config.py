@@ -148,6 +148,8 @@ class TestProjectConfig(unittest.TestCase):
             self.assertEqual(validation.functional_cases, 1)
             self.assertEqual(validation.policy_count, 1)
             self.assertEqual(validation.tool_count, 5)
+            self.assertEqual(validation.discovered_tool_count, 5)
+            self.assertTrue(validation.discovered_file.is_file())
             with self.assertRaises(FileExistsError):
                 create_project(project_dir)
             with patch("openeval.cli.configure_logging"):
@@ -168,6 +170,7 @@ class TestProjectConfig(unittest.TestCase):
             create_project(project_dir)
             config_path = project_dir / "openeval.yaml"
             config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+            config["target"]["tools"]["auto_discover"] = False
             config["target"]["tools"]["factory"] = (
                 "test_project_config:create_test_tool_catalog"
             )

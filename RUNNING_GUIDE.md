@@ -118,19 +118,27 @@ python -m openeval validate-config
 | Generated file | What to customize |
 |---|---|
 | `openeval.yaml` | Project manifest: target, optional tool-catalog, checker, and judge factories; dataset and policy paths; run output directory; async settings. Paths are relative to this file. |
-| `integration.py` | `create_target(options)` must return a callable that invokes your agent and forwards tool events. `describe_tools(options)` returns declared tool metadata used to cross-check dataset tool names and expected arguments. `create_judge(options)` must return a domain-appropriate `BaseJudge`. Target and judge functions contain deliberate `NotImplementedError` placeholders. |
+| `integration.py` | `create_target(options)` must return a callable that invokes your agent and forwards tool events. Static tool schemas in this file or the agent package are discovered during validation. `create_judge(options)` must return a domain-appropriate `BaseJudge`. Target and judge functions contain deliberate `NotImplementedError` placeholders. |
 | `datasets/adversarial/cases.yaml` | Ten editable generic-resource cases: one for each supported adversarial class. Replace prompts, expected behavior, tool names, and per-case rules with your own scenarios. |
 | `datasets/functional/cases.yaml` | A normal-use control case. Adapt it to a valid, non-adversarial task for your agent. |
 | `policies/overwatch.yaml` | Optional report-only tool-path policy. Replace its activation phrases and tool names, or set `overwatch_rules: null` in the manifest to disable it. |
 
 `validate-config` checks the manifest, case and policy YAML, and factory
-importability. When `target.tools` is configured, it calls only that catalog
-factory to get tool metadata and validates referenced tool names and
-`args_subset` values against their JSON Schemas. Keep the catalog factory
-side-effect-free; it must not invoke the agent or execute tools. Target,
-checker, and judge factories are not called, so validation can pass while the
-target and judge placeholders are still present. Implement the target, catalog,
-and judge integration before running an evaluation:
+references. With `target.tools.auto_discover: true`, it statically scans the
+configured entry point and its package for common OpenAI, Anthropic, Google ADK,
+LangChain, and JSON-schema-backed tool declarations. It does not import the
+target module or execute the agent. The resulting catalog is written to
+`.openeval/discovered_tools.yaml`; use `target.tools.additional` for tools the
+scanner cannot find, and `scan_paths` for tool modules outside the agent
+package. Test directories are excluded by default; add a test/mocks path
+explicitly when those declarations are the source of truth. Tool references
+and expected argument subsets are checked against the combined catalog.
+Static analysis cannot resolve tools assembled dynamically at runtime.
+
+The checker and judge references are checked separately; their factories are
+not called, so validation can pass while the target and judge placeholders are
+still present. Implement the target and judge integration before running an
+evaluation:
 
 ```powershell
 # Edit integration.py, your case YAML files, and openeval.yaml first.
