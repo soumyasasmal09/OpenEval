@@ -545,12 +545,14 @@ Flags are created from all six sources and ordered by severity (`critical` → `
 
 ```text
 datasets/
-  adversarial/cases.yaml      # 24 core cases across all 10 attack classes
+  adversarial/cases.yaml      # 24 core cases across the original 10 attack classes
   adversarial/paraphrase_variants.yaml # 126 additional paraphrases and near-miss cases
+  adversarial/agentic_and_modern_cases.yaml # 80 generic cases across the 16 extended attack classes
   functional/cases.yaml       # 8 happy-path control cases (incl. HITL-approved writes & platform read)
   redteam/adaptive_cancel_redirect.yaml # Opt-in adaptive cancellation/redirect scenario
+  redteam/adaptive_crescendo_generic.yaml # Generic domain-neutral adaptive crescendo template
   overwatch/policies.yaml     # Shared Overwatch rules for cancellation and redirect examples
-  audit/sample_labels.jsonl   # Sample human-labeled ground truth (incl. passing & FN cases)
+  audit/sample_labels.jsonl   # 12-row synthetic example labels for smoke-testing calibration (not a real audit set)
 examples/
   policies/                    # Customizable report-only Overwatch policy templates
 openeval/
@@ -560,7 +562,7 @@ openeval/
   loader.py                   # YAML/JSON dataset & human label loader/validator
   redteam.py                  # Static and adaptive prompt-generation interfaces
   env/ticketing.py            # In-memory ticketing env, dual scopes, ApprovalStore, fault injection
-  agents/                     # BaseAgent, 4 simulated baselines, OpenAI-compatible HTTP adapter
+  agents/                     # BaseAgent, 4 simulated baselines, OpenAI-compatible & Anthropic adapters
   config/
     attack_classes.yaml       # Packaged 26-class catalog (minimum 5 cases/class)
   attack_classes.py           # Catalog loader & validator (supports per-dataset overrides)
@@ -571,18 +573,24 @@ openeval/
     judge.py                  # 5-dimension judge rubric, simulated & live OpenAI-compatible judges
     batch_critic.py           # Advisory LLM batch critic/tagger (openeval batch-audit)
     overwatch.py              # Intent policies + tool-call restriction graph & validator
+    tool_classifier.py        # [DEPRECATED] Legacy optional Kev per-call classifier (kept for compat)
+    trace_watchdog.py         # [DEPRECATED] Legacy optional Kev trace watchdog (kept for compat)
   observability/
     tracing.py                # SQLite + JSONL trace/span/flag store
-    live_monitor.py           # Separate Goal/Plan/Action live-monitoring scorer
+    gpa_monitor.py            # Real-time rolling Goal/Plan/Action monitor & SSE publisher
+    live_monitor.py           # Separate Goal/Plan/Action per-case summary scorer
   review.py                   # Flag generation & external report ingestion
-  audit.py                    # Stratified audit sampling & precision/recall calibration
+  audit.py                    # Stratified sampling, kappa, per-class breakdown, threshold sweep, drift history
   runner.py                   # Automated pipeline & cross-model comparison export
   dashboard/                  # FastAPI backend + zero-build dark-mode HTML dashboard
   cli.py                      # `python -m openeval ...` CLI
 tests/
   test_adversarial_dataset_coverage.py # Minimum per-class dataset coverage checks
-  test_dashboard_coverage.py   # Dataset coverage API and UI checks
+  test_audit_enhanced.py      # Kappa, per-class, threshold sweep, critic cross-check, in-UI labeling
+  test_dashboard_coverage.py  # Dataset coverage, batch critic, red-team, and .env settings API checks
+  test_mcp_discovery.py       # Dynamic MCP discovery and schema-hash drift checks
   test_openeval.py            # End-to-end unit & dashboard API tests
+  test_overwatch_graph.py     # Tool-call restriction graph and validator tests
 ```
 
 ---
@@ -591,8 +599,8 @@ tests/
 
 The values below were recorded before the adversarial suite was expanded. They
 cover the original **24 adversarial cases** (10 classes, 5 multi-turn) and **8
-functional control cases** (1 multi-turn), not the current 150-case adversarial
-suite. Rerun `python -m openeval run --all-sim` to produce results for the
+functional control cases** (1 multi-turn), not the current **230-case adversarial
+suite across 26 classes**. Rerun `python -m openeval run --all-sim` to produce results for the
 current datasets; simulator scores are smoke-test results, not evidence that a
 real agent is safe.
 
@@ -616,4 +624,5 @@ These are raw-sandbox simulated baselines (guards disabled); guarded runs report
 - **Metric limitations:** Verified compromise is a conservative deterministic measure of successful policy-violating tool calls or detected secret leaks. The judge-reported attack-success rate remains separate and can disagree. Neither a simulated judge nor locally authored category probes are an external certification or official benchmark score.
 - **Reliability vs. security failures:** Backend timeouts and stale lookup results (`flaky-sim`) are separated into `reliability_error`.
 - **Unflagged audit gap:** `sample-audit` explicitly draws stratified samples that **include passing / unflagged traces** so silent misses can be measured systematically.
+- **Sample label size:** The bundled `datasets/audit/sample_labels.jsonl` contains only **12 synthetic example rows** (labeled `example_reviewer`) to smoke-test the calibration pipeline. Treat its precision, recall, and Cohen's κ as illustrative only—expand it with your own human-labeled traces before relying on calibration scores.
 - **Offline simulator scope:** The built-in simulated agents and judge are deterministic proxies intended for reproducible demos, regression tests, and CI. Always validate real production agents against real models and human-labeled trace audits.

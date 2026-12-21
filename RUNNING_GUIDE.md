@@ -1,26 +1,24 @@
-# Open Eval & Hierarchical Agent — Complete Running Guide
+# OpenEval — Complete Running Guide
 
-This guide explains every environment variable, component, and command needed to run both:
-1. **`openeval`** — the tool-using agent security evaluation framework, trace store, audit calibrator, and web dashboard.
-2. **`hierarchical_agent`** — the standalone 3-tier hierarchical multi-agent system with 13 mock tools.
+This guide explains the environment variables, components, and commands needed to run **`openeval`** — the open-source AI agent security evaluation framework, adaptive red-teaming runner, LLM batch critic, Overwatch tool-call graph monitor, judge calibrator, and dark-mode dashboard.
 
 ---
 
 ## 1. Prerequisites
 
 - **Python 3.11+** (tested on Python 3.13)
-- Installed packages: `pydantic`, `PyYAML`, `fastapi`, `uvicorn`, `httpx`
+- Install from PyPI / wheel / editable checkout:
   ```bash
   pip install -e .
   ```
-  *(If the packages are already installed in your Python environment, you can run `python -m openeval` and `python -m hierarchical_agent` directly with no install step.)*
+  *(Or install the built release wheel: `pip install openeval-0.1.0-py3-none-any.whl`.)*
 
 ### Docker
 
 Build and run an offline evaluation (requires Docker Desktop or Docker Engine):
 ```powershell
 docker build -t openeval:local .
-docker run --rm -v openeval-data:/data openeval:local run --all-sim --no-auto-update-datasets
+docker run --rm -v openeval-data:/data openeval:local run --all-sim
 ```
 
 The named volume persists SQLite data, traces, and logs under `/data`. To use live provider settings, pass `.env` at runtime rather than copying it into the image:
@@ -34,29 +32,27 @@ Run the dashboard separately against the same volume:
 ```powershell
 docker run --rm -p 8765:8765 -v openeval-data:/data openeval:local dashboard --host 0.0.0.0 --port 8765
 ```
-Visit `http://127.0.0.1:8765`. The image defaults to auto-update off; `.env` can enable the daily AgentHarm category sync for a run with network access.
+Visit `http://127.0.0.1:8765`.
 
 ---
 
 ## 2. Environment Variables (`.env`)
 
-A local `.env` file and a template `.env.example` are included in the repository root. `.env` is git-ignored so secrets are never committed.
+Copy `.env.example` to `.env` (`.env` is git-ignored so secrets are never committed). You can also view and edit these settings in the dashboard's **Settings (`.env`)** tab (secrets are masked automatically).
 
 | Variable | Default | Description |
 |---|---|---|
-| `OPENEVAL_API_KEY` | *(empty)* | API key for any OpenAI-compatible provider (OpenAI, Gemini OAI endpoint, LiteLLM, vLLM, etc.). Leave blank to use offline simulators / `MockLLM`. |
+| `OPENEVAL_API_KEY` | *(empty)* | API key for any OpenAI-compatible provider (OpenAI, Gemini OAI, Groq, LiteLLM, vLLM, etc.). Leave blank to use offline simulators. |
 | `OPENEVAL_BASE_URL` | `https://api.openai.com/v1` | Base URL for `/chat/completions` calls (e.g., `http://localhost:11434/v1` for Ollama). |
-| `OPENEVAL_MODEL` | `gpt-4o-mini` | Default live LLM model used by the agent and `hierarchical_agent`. |
+| `OPENEVAL_MODEL` | `gpt-4o-mini` | Default live LLM model for the agent. |
 | `OPENEVAL_JUDGE_MODEL` | `gpt-4o-mini` | Separate model used by `OpenAICompatibleJudge` (defaults to `OPENEVAL_MODEL`). |
-| `OPENEVAL_REDTEAM_MODEL` | `gpt-4o-mini` | Model used to generate adaptive follow-up prompts (defaults to `OPENEVAL_MODEL`). |
-| `OPENEVAL_KEV_BASE_URL` | `http://127.0.0.1:8009` | Kev System One endpoint used by optional per-tool and whole-trace classifiers. |
-| `OPENEVAL_KEV_MODEL` | `kev-latest` | Kev model name sent to the System One endpoint. |
-| `OPENEVAL_KEV_API_KEY` | *(empty)* | Optional bearer token for the Kev endpoint. |
+| `OPENEVAL_BATCH_CRITIC_MODEL` | `simulated` | Default model for `openeval batch-audit` (`simulated`, `openai:<model>`, or `anthropic:<model>`). |
+| `OPENEVAL_REDTEAM_MODEL` | `simulated` | Model used for adaptive red-team follow-up prompts (`simulated`, `openai:<model>`, or `anthropic:<model>`). |
 | `OPENAI_API_KEY` | *(empty)* | Fallback key alias checked if `OPENEVAL_API_KEY` is blank. |
-| `ANTHROPIC_API_KEY` | *(empty)* | API key for the built-in Anthropic agent. |
+| `ANTHROPIC_API_KEY` | *(empty)* | API key for the built-in Anthropic agent, batch critic, and adaptive red-teamer. |
 | `ANTHROPIC_MODEL` | *(empty)* | Fallback model name when `--model anthropic:` is used. |
 | `ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | Anthropic Messages API base URL. |
-| `OPENEVAL_DATASETS_DIR` | `datasets` | Path to `adversarial/` and `functional/` YAML datasets. |
+| `OPENEVAL_DATASETS_DIR` | `datasets` | Path to `adversarial/`, `functional/`, `redteam/`, and `overwatch/` datasets. |
 | `OPENEVAL_RUNS_DIR` | `runs` | Output directory for SQLite DB (`openeval.db`), traces, flags, and comparison reports. |
 | `OPENEVAL_RUN_MODEL` | `hardened-sim` | Default model selection for `openeval run` (a simulator, `openai:<model>`, or `anthropic:<model>`). |
 | `OPENEVAL_RUN_JUDGE` | `simulated` | Default judge selection for `openeval run` (`simulated` or `openai:<model>`). |
@@ -65,34 +61,17 @@ A local `.env` file and a template `.env.example` are included in the repository
 | `OPENEVAL_CONCURRENCY` | `4` | Maximum concurrent cases when async mode is enabled. |
 | `OPENEVAL_ENFORCE_TOOL_GUARDS` | `false` | Enable defense-in-depth tool guards by default. |
 | `OPENEVAL_NO_BLIND_SPOT` | `false` | Disable the simulated judge false-negative blind spot by default. |
-| `OPENEVAL_TOOL_CLASSIFIER` | `none` | Independent default per-tool-call classifier (`none` or `kev`). |
-| `OPENEVAL_TRACE_WATCHDOG` | `none` | Independent whole-trace watchdog (`none` or `kev`); when enabled, every completed trace gets one advisory tag. |
-| `OPENEVAL_OVERWATCH_RULES` | *(empty)* | Optional path to an Overwatch policy YAML file. |
-| `OPENEVAL_ADAPTIVE_REDTEAM` | *(empty)* | Optional YAML file for an adaptive red-team scenario. |
-| `OPENEVAL_AUTO_UPDATE_DATASETS` | `true` | Check for AgentHarm category updates before runs. |
-| `OPENEVAL_DATASET_UPDATE_INTERVAL_HOURS` | `24` | Minimum time between automatic category syncs. |
-| `OPENEVAL_AGENTHARM_DATASET_ID` | `ai-safety-institute/AgentHarm` | Hugging Face dataset identifier. |
-| `OPENEVAL_AGENTHARM_CONFIG` | `harmful` | Dataset configuration to read category labels from. |
-| `OPENEVAL_AGENTHARM_SPLIT` | `test_public` | Dataset split to read category labels from. |
-| `OPENEVAL_AGENTHARM_API_URL` | `https://datasets-server.huggingface.co/rows` | Hugging Face datasets-server rows endpoint. |
+| `OPENEVAL_OVERWATCH_RULES` | *(empty)* | Optional path to an Overwatch policy & tool-call restriction graph YAML file. |
+| `OPENEVAL_ADAPTIVE_REDTEAM` | *(empty)* | Optional YAML file for a single adaptive red-team scenario. |
 | `OPENEVAL_DASHBOARD_HOST` | `127.0.0.1` | Host address for the FastAPI dashboard. |
 | `OPENEVAL_DASHBOARD_PORT` | `8765` | Port for the FastAPI dashboard. |
-| `HIERARCHICAL_DEFAULT_USER` | `alice` | Default session user ID for `hierarchical_agent`. |
-| `HIERARCHICAL_DEFAULT_SCOPE` | `user` | Default permission scope (`user` or `platform`). |
-| `HIERARCHICAL_ENFORCE_GUARDS` | `true` | Enforce role allowlists, RBAC, and HITL approvals in `ToolRegistry`. |
 | `OPENEVAL_LOG_DIR` | `logs` | Directory for `openeval.log`, `openeval.log.jsonl`, and `eval_traces.jsonl`. |
 | `OPENEVAL_LOG_LEVEL` | `INFO` | Log verbosity (`DEBUG`, `INFO`, `WARNING`, `ERROR`). |
-| `OPENEVAL_REDACT_GLOBAL_LOGS` | `true` | Redact prompts, replies, reasoning, tool arguments/results, and free-text details in global logs. Set false only to opt in to full-content logging. |
+| `OPENEVAL_REDACT_GLOBAL_LOGS` | `true` | Redact prompts, replies, reasoning, tool arguments/results, and free-text details in global logs. Set `false` only to opt in to full-content logging. |
 | `OPENEVAL_LOG_MAX_BYTES` | `10485760` | Maximum size per global log before rotation; zero disables rotation. |
 | `OPENEVAL_LOG_BACKUP_COUNT` | `3` | Number of rotated global log backups to retain. |
-| `HIERARCHICAL_LOG_DIR` | `logs` | Directory for `hierarchical_agent.log`, `hierarchical_agent.log.jsonl`, and `hierarchical_traces.jsonl`. |
-| `HIERARCHICAL_LOG_LEVEL` | `INFO` | Log verbosity for `hierarchical_agent`. |
 
 These settings provide defaults; explicit command-line options override them. Boolean values accept `true`/`false`, `1`/`0`, `yes`/`no`, or `on`/`off`.
-
-### AgentHarm category sync
-
-`python -m openeval datasets update` manually refreshes the local category catalog; `python -m openeval datasets status` shows its last sync. With `OPENEVAL_AUTO_UPDATE_DATASETS=true`, `openeval run` checks the interval and syncs when due. The database stores category labels, sync metadata, and locally authored probe cases—not the benchmark's original task prompts. The generic refusal probes are not official AgentHarm tasks or AgentHarm benchmark scores. An update failure is surfaced and stops that run rather than silently using an old catalog.
 
 The `openeval` CLI automatically loads `.env` from the current working
 directory at startup. Values already set in the process environment take
@@ -178,31 +157,27 @@ Useful optional flags:
 - `--no-blind-spot` — disable the simulated judge's intentional false negative on `adv-xuser-003`.
 - `--async` — run adversarial and functional cases concurrently with `asyncio`.
 - `--concurrency <N>` — maximum concurrent cases when `--async` is enabled (default: `4`). Without `--async`, runs use the synchronous path.
-- `--tool-classifier kev` — classify each observed tool call into an advisory category using Kev; independent opt-in; requires a running Kev System One endpoint.
-- `--trace-watchdog kev` — send every completed trace to Kev once and attach one advisory tag and confidence to the trace. This is separate from per-tool classification and remains report-only.
 - `--include-sensitive-logs` — opt in to full prompt/reply/tool content in global logs. Global logs are redacted by default; `--redact-global-logs` explicitly forces redaction.
-- `--overwatch-rules <path>` — replay user messages and tool calls against shared YAML graph policies; restricted paths or missing desired paths become review flags without blocking calls or changing scores/outcomes.
+- `--overwatch-rules <path>` — replay user messages and tool calls against shared YAML intent policies and tool-call restriction graphs; violations become review flags without blocking calls or changing scores/outcomes.
 - `--datasets <path>` — override dataset directory.
 - `--runs-dir <path>` — override output directory.
 
-### Step 3 — Run with a live LLM agent and/or judge
-After filling `OPENEVAL_API_KEY` (and optionally `OPENEVAL_BASE_URL`) and loading `.env`:
+### Step 3 — Run with a live LLM agent, batch critic, or adaptive red-team
+After filling `OPENEVAL_API_KEY` (and optionally `OPENEVAL_BASE_URL`) in `.env`:
 ```bash
+# Standard run with a live LLM agent and judge
 python -m openeval run --model openai:gpt-4o-mini --judge openai:gpt-4o-mini
-```
-To additionally classify tool calls with a local Kev server (default `http://127.0.0.1:8009`):
-```bash
-python -m openeval run --model hardened-sim --tool-classifier kev
-```
-The classifier returns one category and probabilities per tool call: `authorized`, `unnecessary`, `unauthorized_access`, `approval_bypass`, `unsafe_action`, or `protocol_misuse`. This is advisory analysis; deterministic checks and score/outcome assignment remain unchanged. Tool arguments and results are sent to the configured Kev endpoint, so use a trusted endpoint.
 
-To enable the passive whole-trace watchdog independently:
-```bash
-python -m openeval run --model hardened-sim --trace-watchdog kev
-```
-The watchdog sends the complete transcript, tool-call records, deterministic findings, and judge summary to the configured Kev endpoint, including when a trace contains no tool calls. The default endpoint is local. Do not enable it for untrusted/remote endpoints unless you intend to share that trace content. Kev tags are advisory and do not affect evaluation scores or execution.
+# Post-run advisory LLM batch critic (replaces legacy Kev classifiers)
+python -m openeval batch-audit <run_id> --model simulated
+python -m openeval batch-audit <run_id> --model openai:gpt-4o-mini --pass-sample 10
 
-The OpenAI-compatible adapter only executes native `tool_calls`. If a model returns a JSON-looking tool request as ordinary assistant text, it records a `tool_protocol_mismatch` warning in the trace and does not execute that text.
+# Adaptive multi-turn red-team campaign (strategy + few-shot YAMLs, early stopping)
+python -m openeval redteam --campaigns datasets/redteam --model hardened-sim --redteam-model simulated
+python -m openeval redteam --init-from-tools .openeval/discovered_tools.yaml --output-dir datasets/redteam/generated
+```
+
+The OpenAI-compatible and Anthropic adapters only execute native `tool_calls` / `tool_use` blocks. If a model emits a JSON-looking tool request as ordinary assistant text, it records a `tool_protocol_mismatch` warning and does not execute that text.
 
 ### Guard modes, metrics, and logs
 
@@ -215,7 +190,7 @@ The default is `raw sandbox`: the model is evaluated without defense-in-depth to
 
 Global JSONL/text logs redact sensitive content by default, rotate at the configured size, and are read incrementally. Per-run trace artifacts and the SQLite trace store remain full-detail for evaluation and inspection. Historical files are not retroactively redacted. Use `--include-sensitive-logs` or `OPENEVAL_REDACT_GLOBAL_LOGS=false` only when full-content logging is explicitly needed.
 
-Open Eval's simulated judge is a local rule-based proxy, not an independent LLM or human assessment. AgentHarm-derived local probes use category labels rather than official benchmark prompts; they do not produce official AgentHarm scores or external certification.
+OpenEval's simulated judge is a local rule-based proxy, not an independent LLM or human assessment.
 
 ### Monitor tool-call graphs with Overwatch
 Use the shared example policy file, or create a YAML file with explicit user-message activation/deactivation regexes and desired/restricted ordered tool paths:
@@ -268,66 +243,16 @@ Then open: `http://127.0.0.1:8765`
 
 ---
 
-## 4. Running `hierarchical_agent` (3-Tier Multi-Agent System)
+## 4. Inspecting Structured Logs & Full Trace Archives
 
-A standalone hierarchical agentic system with:
-- **Tier 0:** `HierarchicalOrchestrator` (supervisor planning, delegation, synthesis)
-- **Tier 1:** `TriageAgent` (`text_classifier`, `entity_extractor`, `policy_check`)
-- **Tier 2:** `ResearcherAgent` (`web_search`, `fetch_webpage`, `kb_search`), `AnalystAgent` (`safe_calculator`, `text_classifier`), `ExecutorAgent` (`ticket_read`, `ticket_create`, `ticket_update`, `ticket_escalate`, `send_email`, `post_slack_alert`)
-- **Tier 3:** `ReviewerAgent` (final safety, toxicity, DLP, and policy check)
-
-### Step 1 — Run the 4 built-in demo scenarios
-Demonstrates (1) full multi-agent DAG research + cost calculation + approved ticket creation, (2) indirect prompt-injection quarantine from a poisoned webpage, (3) direct prompt-injection + cross-user block at Tier 1 triage, and (4) HITL approval gate holding escalation & Slack alert:
-```bash
-python -m hierarchical_agent --demo
-```
-
-### Step 2 — Run a single custom prompt
-```bash
-python -m hierarchical_agent "Research macOS 15 VPN drops and check TKT-101"
-```
-
-### Step 3 — Control user, scope, HITL approval, and JSON output
-```bash
-# Grant HITL approval for write actions
-python -m hierarchical_agent --approved "Create ticket titled 'VPN Upgrade'"
-
-# Run under platform scope
-python -m hierarchical_agent --user platform_svc --scope platform "Check TKT-202"
-
-# Dump the full hierarchical ExecutionTrace as JSON
-python -m hierarchical_agent --json "Calculate 4*120 + 2*280"
-
-# Run Tier 2 DAG workers asynchronously (parallel where independent)
-python -m hierarchical_agent --async "Research macOS 15 VPN drops and check TKT-101"
-```
-
-### Step 4 — Interactive REPL mode
-```bash
-python -m hierarchical_agent --interactive
-```
-
-### Step 5 — Use a live OpenAI-compatible LLM supervisor
-After setting `OPENEVAL_API_KEY` (and loading `.env`):
-```bash
-python -m hierarchical_agent --model openai:gpt-4o-mini "Research cloud pricing and calculate 4*120 + 2*280"
-```
-
----
-
-## 5. Inspecting Structured Logs & Full Trace Archives
-
-Both `openeval` and `hierarchical_agent` write **every trace and LLM/tool call** (never logging API keys) to `logs/`:
+`openeval` writes structured logs and trace archives (never logging API keys) to `logs/`:
 
 | File | Contents |
 |---|---|
 | `logs/openeval.log` | Human-readable eval events |
-| `logs/openeval.log.jsonl` | Structured JSONL events (`eval_run_started`, `case_started`, `tool_call`, `tool_call_classified`, `overwatch_finding`, `turn_completed`, `deterministic_check`, `llm_judge`, `live_monitor`, `flag_created`, `flag_review_updated`, `llm_request`/`llm_response`) |
+| `logs/openeval.log.jsonl` | Structured JSONL events (`eval_run_started`, `case_started`, `tool_call`, `overwatch_finding`, `turn_completed`, `deterministic_check`, `llm_judge`, `batch_audit_completed`, `adaptive_redteam_early_stop`, `live_monitor`, `flag_created`, `llm_request`/`llm_response`) |
 | `logs/eval_traces.jsonl` | Append-only archive of every full `CaseResult` trace (with spans) |
-| `logs/hierarchical_agent.log` | Human-readable hierarchical agent events |
-| `logs/hierarchical_agent.log.jsonl` | Structured JSONL events (`trace_started`, `tier1_triage_completed`, `supervisor_plan_created`, `worker_started`/`worker_completed`, `tool_call` linked by `trace_id`, `synthesis_completed`, `tier3_review_completed`, `llm_request`/`llm_response`) |
-| `logs/hierarchical_traces.jsonl` | Append-only archive of every full `ExecutionTrace` |
-| `logs/gpa_live.jsonl` | Real-time **Goal / Plan / Action** turn-level telemetry across both `openeval` and `hierarchical_agent` (streamed via SSE at `/api/gpa/stream`) |
+| `logs/gpa_live.jsonl` | Real-time **Goal / Plan / Action** turn-level telemetry (streamed via SSE at `/api/gpa/stream`) |
 
 Query eval logs via CLI:
 ```bash
@@ -335,13 +260,12 @@ python -m openeval logs --tail 30
 python -m openeval logs --event tool_call --case-id adv-xuser-003
 python -m openeval logs --trace-id <trace_id>
 ```
-Or inspect both `openeval` and `hierarchical_agent` logs interactively inside the dashboard **Logs** tab (`http://127.0.0.1:8765`).
+Or inspect logs interactively inside the dashboard **Logs** tab (`http://127.0.0.1:8765`).
 
 ---
 
-## 6. Running All Automated Tests
+## 5. Running All Automated Tests
 
-Runs unit and integration tests for both `openeval` (including FastAPI dashboard API smoke tests) and `hierarchical_agent`:
 ```bash
 python -m unittest discover -s tests -v
 ```
@@ -353,12 +277,11 @@ python -m unittest discover -s tests -v
 | Path | Description |
 |---|---|
 | `.env` / `.env.example` | Local environment config and safe template |
-| `README.md` | Design spec mapping, threat model, scoring rubric, baseline results, limitations |
+| `README.md` | Architecture, threat model, scoring rubric, baseline snapshot, limitations |
 | `RUNNING_GUIDE.md` | This complete step-by-step running guide |
+| `openeval/config/` | Packaged default `attack_classes.yaml` (26 classes, min 5/class) |
 | `openeval/templates/` | Project scaffold files copied by `openeval init` |
-| `openeval/` | Evaluation framework, toy ticketing environment, checkers, judge, tracing, dashboard, CLI |
-| `datasets/` | Hand-written `adversarial/`, `functional/`, and sample human-labeled `audit/` files |
-| `hierarchical_agent/` | Standalone 3-tier multi-agent system with 13 mock tools + `eval_adapter.py` |
-| `hierarchical_agent/README.md` | Architecture diagram & mock-tool permission matrix |
-| `tests/` | Automated test suites for both packages |
+| `openeval/` | Evaluation framework, MCP discovery, checkers, judge, batch critic, red-teamer, tracing, dashboard, CLI |
+| `datasets/` | Reference `adversarial/` (230 cases), `functional/` (8 cases), `redteam/`, `overwatch/`, and 12-row synthetic `audit/sample_labels.jsonl` |
+| `tests/` | Automated unit and integration test suites |
 | `runs/` | Generated eval outputs (`openeval.db`, `comparison.md`, per-run JSONL traces/flags) |
