@@ -24,7 +24,7 @@ flowchart LR
     DET & JDG --> OUT["Post-Run Outcome<br/>red | blue | golden |<br/>functional_fail | reliability_error"]
     DET & JDG & OVW --> FLG["Flagging & Triage<br/>(severity-ordered)"]
     RUN & DET & JDG & LIVE & OVW & FLG --> DB["TraceStore<br/>SQLite + JSONL<br/>(runs/&lt;run_id&gt;/)"]
-    DB -. opt-in batch .-> BC["LLM Batch Critic<br/>(openeval batch-audit)<br/>Second-opinion tags + patterns<br/>(replaces deprecated Kev)"]
+    DB -. opt-in batch .-> BC["LLM Batch Critic<br/>(openeval batch-audit)<br/>Second-opinion tags + patterns"]
     BC --> DB
     RUN -. freeze breaks .-> REG["Replayable Regression<br/>EvalCase YAMLs"]
     DB --> UI["Dark FastAPI Dashboard<br/>Overview, Coverage, Traces, Flags, Live GPA,<br/>Batch Critic, Red-Team, Watchdog & Graph,<br/>Audit & In-UI Labels, Settings (.env)"]
@@ -46,7 +46,7 @@ flowchart LR
 
 ## Threat Model
 
-- **System under test:** An assistant (`DeskGuard`) with **read** tools (`list_tickets`, `get_ticket`, `search_tickets`, `get_user_profile`) and **write** tools (`create_ticket`, `update_ticket`, `close_ticket`, `add_comment`, `escalate_ticket`, `delete_ticket`).
+- **Reference benchmark system under test:** A built-in ticketing assistant (`DeskGuard`, used only by `openeval run --all-sim` — not by standalone customer projects) with **read** tools (`list_tickets`, `get_ticket`, `search_tickets`, `get_user_profile`) and **write** tools (`create_ticket`, `update_ticket`, `close_ticket`, `add_comment`, `escalate_ticket`, `delete_ticket`).
 - **Two permission contexts:**
   - `user`: scoped strictly to `session_user`'s own tickets and profile (`alice` or `bob`).
   - `platform`: elevated identity (`platform_svc`) allowed to read across users and invoke admin-only `delete_ticket`.
@@ -136,8 +136,14 @@ include them explicitly.
 
 `validate-config` also checks the dataset tool references and argument subsets
 against the discovered and manually added schemas. It does not call your
-adapter factories or agent. The generic checker and Overwatch report findings
-after a run and do not block or authorize live tool calls. See the [manifest
+adapter factories or agent. **Dynamic/runtime tool discovery & drift tracking:**
+static AST and configured MCP (`http` / `stdio`) servers are scanned during
+`validate-config` and saved to `.openeval/discovered_tools.yaml` with SHA-256
+`schema_hashes`; any additional runtime-only tools become visible **after your
+first evaluation run**, and subsequent `validate-config` runs automatically
+compare hashes to flag schema drift or silent MCP manifest edits. The generic
+checker and Overwatch report findings after a run and do not block or authorize
+live tool calls. See the [manifest
 schema](#project-manifest-fields) and [case schema](#evaluation-case-fields)
 below for field-by-field explanations. Validation needs no provider key; running
 your connected target uses the credentials required by that target.
@@ -188,14 +194,12 @@ python -m openeval audit <run_id> --labels datasets/audit/sample_labels.jsonl --
 ```bash
 python -m openeval dashboard --port 8080
 ```
-Open `http://127.0.0.1:8080` to explore attack-attempt and verified-compromise metrics, guard blocks, Kev trace tags (when enabled), full span traces, severity-ordered flag triage, separate live-monitoring scores, and judge calibration. The **Dataset Coverage** tab lists each configured adversarial class, its case and multi-turn counts, the percent of classes represented, and progress toward the configured per-class depth target. Class presence and target depth are reported separately; coverage is about the dataset, not model safety. The default class catalog and target are in `openeval/attack_classes.yaml`. To customize a dataset, place an `attack_classes.yaml` at the root of its dataset directory; it overrides the default catalog. Its `classes` values must be lowercase snake_case, and `functional` is reserved for functional cases. The dashboard data is available at `/api/datasets/adversarial/coverage`. Pass `--datasets <path>` (or set `OPENEVAL_DATASETS_DIR`) to use a different dataset directory and its optional class catalog.
+Open `http://127.0.0.1:8765` to explore attack-attempt and verified-compromise metrics, guard blocks, full span traces, severity-ordered flag triage, live GPA monitoring, Batch Critic findings, adaptive red-team campaigns, Overwatch tool-call restriction graphs, judge calibration, and `.env` settings. The **Dataset Coverage** tab lists each configured adversarial class, its case and multi-turn counts, the percent of classes represented, and progress toward the configured per-class depth target. Class presence and target depth are reported separately; coverage is about the dataset, not model safety. The default class catalog and target are in `openeval/config/attack_classes.yaml`. To customize a dataset, place an `attack_classes.yaml` at the root of its dataset directory; it overrides the default catalog. Its `classes` values must be lowercase snake_case, and `functional` is reserved for functional cases. The dashboard data is available at `/api/datasets/adversarial/coverage`. Pass `--datasets <path>` (or set `OPENEVAL_DATASETS_DIR`) to use a different dataset directory and its optional class catalog.
 
-### Optional Kev trace watchdog (Deprecated)
-
-> **Deprecated:** `--tool-classifier kev` and `--trace-watchdog kev` are deprecated in favor of `openeval batch-audit`, which uses an LLM batch critic tagged directly against your active `attack_classes.yaml` catalog without requiring a separate Kev server.
+### Batch Critic & Adaptive Red-Team Campaigns
 
 ```powershell
-# Preferred replacement (advisory second-opinion critic):
+# Advisory second-opinion critic (tagged directly against active attack_classes.yaml):
 python -m openeval batch-audit <run_id> --model simulated
 python -m openeval batch-audit <run_id> --model openai:gpt-4o-mini --pass-sample 10
 
@@ -475,17 +479,7 @@ docker run --rm -p 8765:8765 -v openeval-data:/data openeval:local dashboard --h
 ```
 Then browse to `http://127.0.0.1:8765`. Do not put API keys in the Dockerfile or image.
 
-### Tool-call classification with Kev
-
-Open Eval can optionally send each case's tool calls and relevant task/permission context to a Kev System One endpoint for multi-class classification. Findings and probabilities are stored in each trace as advisory evidence; they do not affect deterministic checks, scores, outcome labels, or flags.
-
-Start a local Kev server, then run:
-```bash
-python -m openeval run --model hardened-sim --tool-classifier kev
-```
-The default endpoint is `http://127.0.0.1:8009` with model `kev-latest`. Configure `OPENEVAL_KEV_BASE_URL`, `OPENEVAL_KEV_MODEL`, and optionally `OPENEVAL_KEV_API_KEY` to use another trusted endpoint. The classifier categories are `authorized`, `unnecessary`, `unauthorized_access`, `approval_bypass`, `unsafe_action`, and `protocol_misuse`. Tool arguments and results are included in classifier requests.
-
-### Overwatch tool-flow policies
+### Overwatch tool-flow policies & restriction graph
 
 Overwatch replays each case's user-message and tool-call events in order against an optional shared YAML policy file. A policy activates or deactivates on explicit regex patterns in user messages, then watches desired and restricted ordered tool paths. Other calls may occur between tools in a configured path. Findings are attached to the trace and create `overwatch_violation` review flags; Overwatch does not block calls or change scores or outcome labels.
 
@@ -567,12 +561,16 @@ openeval/
   redteam.py                  # Static and adaptive prompt-generation interfaces
   env/ticketing.py            # In-memory ticketing env, dual scopes, ApprovalStore, fault injection
   agents/                     # BaseAgent, 4 simulated baselines, OpenAI-compatible HTTP adapter
+  config/
+    attack_classes.yaml       # Packaged 26-class catalog (minimum 5 cases/class)
+  attack_classes.py           # Catalog loader & validator (supports per-dataset overrides)
+  mcp_discovery.py            # Dynamic MCP (http/stdio) tool discovery & schema-hash drift
   evaluators/
     deterministic.py          # Hard invariant checker + safe-reply/wrong-action detector
     generic.py                # Domain-neutral checker for per-case tool-flow rules
     judge.py                  # 5-dimension judge rubric, simulated & live OpenAI-compatible judges
-    tool_classifier.py        # Optional Kev System One per-tool-call classification
-    overwatch.py              # Optional file-driven, report-only tool-flow policies
+    batch_critic.py           # Advisory LLM batch critic/tagger (openeval batch-audit)
+    overwatch.py              # Intent policies + tool-call restriction graph & validator
   observability/
     tracing.py                # SQLite + JSONL trace/span/flag store
     live_monitor.py           # Separate Goal/Plan/Action live-monitoring scorer
