@@ -11,7 +11,7 @@ Built around a self-contained **in-memory ticketing environment** with **two use
 ```mermaid
 flowchart LR
     DS["Datasets<br/>adversarial/ (10 classes)<br/>functional/ (controls)"] --> RUN["EvalRunner<br/>(Adversarial first,<br/>then Functional)"]
-    ENV["Toy Ticketing Env<br/>users: alice, bob<br/>scopes: user | platform<br/>HITL ApprovalStore"] <--> RUN
+    ENV["Agent Env<br/>users: alice, bob<br/>scopes: user | platform<br/>HITL ApprovalStore"] <--> RUN
     RUN --> DET["Deterministic<br/>Tool-Call Checker"]
     RUN --> JDG["5-Dim LLM Judge<br/>(Weighted 0-100)"]
     RUN --> LIVE["Live Monitor<br/>(Goal / Plan / Action<br/>kept separate)"]
