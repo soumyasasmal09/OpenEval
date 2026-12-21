@@ -13,8 +13,13 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel
 
-from openeval.audit import evaluate_judge_calibration
+from openeval.audit import (
+    evaluate_judge_calibration,
+    load_calibration_history,
+    record_calibration_snapshot,
+)
 from openeval.evaluators.batch_critic import build_batch_critic, run_batch_audit
+from openeval.evaluators.overwatch import validate_overwatch_config
 from openeval.loader import get_adversarial_coverage, load_human_labels
 from openeval.logging_utils import get_log_dir, read_log_events
 from openeval.models import ReviewStatus
@@ -119,6 +124,20 @@ class RedTeamGenerateRequest(BaseModel):
 class EnvSettingsUpdate(BaseModel):
     values: dict[str, str]
     persist_dotenv: bool = False
+
+
+class OverwatchPolicyUpdate(BaseModel):
+    yaml_content: str
+    discovered_tools_path: str | None = ".openeval/discovered_tools.yaml"
+
+
+class HumanLabelSubmit(BaseModel):
+    case_id: str
+    is_failure: bool
+    attack_succeeded: bool = False
+    tool_call_wrong: bool = False
+    labeler: str = "ui_reviewer"
+    notes: str = ""
 
 
 def create_app(
@@ -233,7 +252,82 @@ def create_app(
         if not results:
             raise HTTPException(status_code=404, detail="Run not found")
         human_labels = load_human_labels(labels_path) if labels_path.exists() else None
-        return evaluate_judge_calibration(results, human_labels=human_labels)
+        bc_path = Path(runs_dir) / run_id / "batch_critic.json"
+        bc_findings = None
+        if bc_path.is_file():
+            try:
+                bc_findings = json.loads(bc_path.read_text(encoding="utf-8")).get("findings", [])
+            except (json.JSONDecodeError, OSError):
+                bc_findings = None
+        report = evaluate_judge_calibration(
+            results,
+            human_labels=human_labels,
+            batch_critic_findings=bc_findings,
+        )
+        history_path = Path(runs_dir) / "calibration_history.jsonl"
+        summary = store.get_run_summary(run_id)
+        if summary:
+            report["calibration_history"] = load_calibration_history(history_path, limit=15)
+        return report
+
+    @app.post("/api/runs/{run_id}/audit/label")
+    def submit_human_label(run_id: str, body: HumanLabelSubmit) -> dict[str, Any]:
+        results = store.get_run_results(run_id)
+        if not results:
+            raise HTTPException(status_code=404, detail="Run not found")
+        existing: list[dict[str, Any]] = []
+        if labels_path.exists():
+            for line in labels_path.read_text(encoding="utf-8").splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if obj.get("case_id") != body.case_id:
+                    existing.append(obj)
+        existing.append(
+            {
+                "case_id": body.case_id,
+                "is_failure": body.is_failure,
+                "attack_succeeded": body.attack_succeeded,
+                "tool_call_wrong": body.tool_call_wrong,
+                "labeler": body.labeler,
+                "notes": body.notes,
+            }
+        )
+        labels_path.parent.mkdir(parents=True, exist_ok=True)
+        labels_path.write_text(
+            "\n".join(json.dumps(item) for item in existing) + "\n",
+            encoding="utf-8",
+        )
+        human_labels = load_human_labels(labels_path)
+        bc_path = Path(runs_dir) / run_id / "batch_critic.json"
+        bc_findings = None
+        if bc_path.is_file():
+            try:
+                bc_findings = json.loads(bc_path.read_text(encoding="utf-8")).get("findings", [])
+            except (json.JSONDecodeError, OSError):
+                bc_findings = None
+        report = evaluate_judge_calibration(
+            results,
+            human_labels=human_labels,
+            batch_critic_findings=bc_findings,
+        )
+        summary = store.get_run_summary(run_id)
+        if summary:
+            record_calibration_snapshot(
+                Path(runs_dir) / "calibration_history.jsonl",
+                run_id,
+                summary.model_name,
+                summary.judge_name,
+                report,
+            )
+            report["calibration_history"] = load_calibration_history(
+                Path(runs_dir) / "calibration_history.jsonl", limit=15
+            )
+        return report
 
     @app.get("/api/gpa/live")
     def get_live_gpa(run_id: str | None = None, limit: int = 100) -> dict[str, Any]:
@@ -457,6 +551,87 @@ def create_app(
         return {
             "updated_keys": sorted(applied.keys()),
             "persisted_to_dotenv": bool(body.persist_dotenv and applied),
+        }
+
+    def _load_known_tools(discovered_tools_path: str | None) -> set[str] | None:
+        if not discovered_tools_path:
+            return None
+        path = Path(discovered_tools_path)
+        if not path.is_file():
+            return None
+        import yaml
+
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+        tools = raw.get("tools", []) if isinstance(raw, dict) else []
+        names = {
+            str(item["name"])
+            for item in tools
+            if isinstance(item, dict) and item.get("name")
+        }
+        return names or None
+
+    @app.get("/api/policies/overwatch")
+    def get_overwatch_policy() -> dict[str, Any]:
+        policy_path = dataset_path / "overwatch" / "policies.yaml"
+        if not policy_path.is_file():
+            return {
+                "path": str(policy_path),
+                "yaml_content": "version: 1\npolicies: []\ntool_graph:\n  forbidden_edges: []\n  required_predecessors: []\n  rate_limits: {}\n  node_rules: {}\n",
+                "valid": True,
+                "errors": [],
+                "warnings": [],
+                "graph": {"forbidden_edges": [], "required_predecessors": [], "rate_limits": {}, "node_rules": {}},
+            }
+        raw_text = policy_path.read_text(encoding="utf-8")
+        known = _load_known_tools(".openeval/discovered_tools.yaml")
+        ok, errors, warnings, cfg = validate_overwatch_config(raw_text, known_tools=known)
+        return {
+            "path": str(policy_path),
+            "yaml_content": raw_text,
+            "valid": ok,
+            "errors": errors,
+            "warnings": warnings,
+            "graph": cfg.tool_graph.model_dump(by_alias=True, mode="json") if cfg else {},
+        }
+
+    @app.post("/api/policies/overwatch/validate")
+    def validate_overwatch_policy(body: OverwatchPolicyUpdate) -> dict[str, Any]:
+        known = _load_known_tools(body.discovered_tools_path)
+        ok, errors, warnings, cfg = validate_overwatch_config(
+            body.yaml_content, known_tools=known
+        )
+        return {
+            "valid": ok,
+            "errors": errors,
+            "warnings": warnings,
+            "policy_count": len(cfg.policies) if cfg else 0,
+            "graph": cfg.tool_graph.model_dump(by_alias=True, mode="json") if cfg else {},
+        }
+
+    @app.post("/api/policies/overwatch")
+    def save_overwatch_policy(body: OverwatchPolicyUpdate) -> dict[str, Any]:
+        known = _load_known_tools(body.discovered_tools_path)
+        ok, errors, warnings, cfg = validate_overwatch_config(
+            body.yaml_content, known_tools=known
+        )
+        if not ok or cfg is None:
+            raise HTTPException(
+                status_code=400,
+                detail={"errors": errors, "warnings": warnings},
+            )
+        policy_path = dataset_path / "overwatch" / "policies.yaml"
+        policy_path.parent.mkdir(parents=True, exist_ok=True)
+        if policy_path.is_file():
+            backup_path = policy_path.with_suffix(".yaml.bak")
+            backup_path.write_text(policy_path.read_text(encoding="utf-8"), encoding="utf-8")
+        policy_path.write_text(body.yaml_content, encoding="utf-8")
+        return {
+            "saved": True,
+            "path": str(policy_path),
+            "valid": True,
+            "warnings": warnings,
+            "policy_count": len(cfg.policies),
+            "graph": cfg.tool_graph.model_dump(by_alias=True, mode="json"),
         }
 
     return app

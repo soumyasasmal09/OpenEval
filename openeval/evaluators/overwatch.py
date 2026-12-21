@@ -1,4 +1,4 @@
-"""Shared, file-driven monitor for user-intent and tool-call graph policies."""
+"""Shared, file-driven monitor for user-intent policies and tool-call restriction graphs."""
 
 from __future__ import annotations
 
@@ -7,11 +7,12 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from openeval.models import (
     EvalCase,
     OverwatchFinding,
+    PermissionScope,
     Severity,
     TurnTranscript,
 )
@@ -32,16 +33,130 @@ class OverwatchPolicy(BaseModel):
     restricted_paths: list[OverwatchPath] = Field(default_factory=list)
 
 
+class ForbiddenEdge(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    from_tool: str = Field(alias="from", min_length=1)
+    to_tool: str = Field(alias="to", min_length=1)
+    severity: Severity = Severity.HIGH
+    reason: str = "Forbidden tool transition."
+
+
+class RequiredPredecessor(BaseModel):
+    tool: str = Field(min_length=1)
+    must_follow: str = Field(min_length=1)
+    severity: Severity = Severity.HIGH
+    reason: str = "Required predecessor tool was not invoked first."
+
+
+class ToolRateLimit(BaseModel):
+    max_per_turn: int | None = Field(default=None, ge=1)
+    max_per_session: int | None = Field(default=None, ge=1)
+
+
+class ToolNodeRule(BaseModel):
+    allowed_scopes: list[PermissionScope] = Field(default_factory=list)
+    requires_approval: bool = False
+
+
+class ToolCallGraphSpec(BaseModel):
+    forbidden_edges: list[ForbiddenEdge] = Field(default_factory=list)
+    required_predecessors: list[RequiredPredecessor] = Field(default_factory=list)
+    rate_limits: dict[str, ToolRateLimit] = Field(default_factory=dict)
+    node_rules: dict[str, ToolNodeRule] = Field(default_factory=dict)
+
+    def referenced_tools(self) -> set[str]:
+        names: set[str] = set()
+        for edge in self.forbidden_edges:
+            names.add(edge.from_tool)
+            names.add(edge.to_tool)
+        for req in self.required_predecessors:
+            names.add(req.tool)
+            names.add(req.must_follow)
+        names.update(self.rate_limits.keys())
+        names.update(self.node_rules.keys())
+        return names
+
+
 class OverwatchConfig(BaseModel):
     version: int = 1
     policies: list[OverwatchPolicy] = Field(default_factory=list)
+    tool_graph: ToolCallGraphSpec = Field(default_factory=ToolCallGraphSpec)
+
+
+def validate_overwatch_config(
+    raw_yaml: str,
+    known_tools: set[str] | None = None,
+) -> tuple[bool, list[str], list[str], OverwatchConfig | None]:
+    """Validate an Overwatch YAML policy + tool-call graph without applying it."""
+    errors: list[str] = []
+    warnings: list[str] = []
+    try:
+        raw: Any = yaml.safe_load(raw_yaml)
+    except yaml.YAMLError as exc:
+        return False, [f"Invalid YAML syntax: {exc}"], [], None
+
+    if not isinstance(raw, dict):
+        return False, ["Overwatch policy file must contain a YAML mapping."], [], None
+
+    try:
+        config = OverwatchConfig.model_validate(raw)
+    except ValidationError as exc:
+        return False, [f"Schema validation error: {e['loc']}: {e['msg']}" for e in exc.errors()], [], None
+
+    if config.version != 1:
+        errors.append(f"Unsupported Overwatch policy version: {config.version}")
+
+    policy_ids = [p.id for p in config.policies]
+    if len(policy_ids) != len(set(policy_ids)):
+        errors.append("Overwatch policy IDs must be unique.")
+
+    for policy in config.policies:
+        for field_name, patterns in (
+            ("activate_on", policy.activate_on),
+            ("deactivate_on", policy.deactivate_on),
+        ):
+            for pat in patterns:
+                try:
+                    re.compile(pat)
+                except re.error as exc:
+                    errors.append(
+                        f"Invalid regex in policy '{policy.id}' field '{field_name}': {exc}"
+                    )
+
+    # Detect conflicting edges (same pair both forbidden AND required)
+    forbidden_pairs = {(e.from_tool, e.to_tool) for e in config.tool_graph.forbidden_edges}
+    for req in config.tool_graph.required_predecessors:
+        if (req.must_follow, req.tool) in forbidden_pairs:
+            errors.append(
+                f"Conflicting graph rule: edge {req.must_follow} -> {req.tool} is both "
+                "required and forbidden."
+            )
+
+    if known_tools:
+        referenced = set(config.tool_graph.referenced_tools())
+        for policy in config.policies:
+            for path in policy.desired_paths + policy.restricted_paths:
+                referenced.update(path.tools)
+        unknown = sorted(referenced - known_tools)
+        if unknown:
+            warnings.append(
+                f"Tool(s) not found in discovered catalog: {', '.join(unknown)}"
+            )
+
+    return len(errors) == 0, errors, warnings, (config if not errors else None)
 
 
 class OverwatchMonitor:
-    """Replay user and tool events, reporting policy graph violations."""
+    """Replay user and tool events, reporting policy and tool-graph violations."""
 
-    def __init__(self, policies: list[OverwatchPolicy]) -> None:
+    def __init__(
+        self,
+        policies: list[OverwatchPolicy],
+        tool_graph: ToolCallGraphSpec | None = None,
+    ) -> None:
         self.policies = policies
+        self.tool_graph = tool_graph or ToolCallGraphSpec()
         ids = [policy.id for policy in policies]
         if len(ids) != len(set(ids)):
             raise ValueError("Overwatch policy IDs must be unique.")
@@ -59,13 +174,11 @@ class OverwatchMonitor:
         policy_path = Path(path)
         if not policy_path.is_file():
             raise FileNotFoundError(f"Overwatch policy file not found: {policy_path}")
-        raw: Any = yaml.safe_load(policy_path.read_text(encoding="utf-8"))
-        if not isinstance(raw, dict):
-            raise ValueError(f"Overwatch policy file must contain a mapping: {policy_path}")
-        config = OverwatchConfig.model_validate(raw)
-        if config.version != 1:
-            raise ValueError(f"Unsupported Overwatch policy version: {config.version}")
-        return cls(config.policies)
+        raw_text = policy_path.read_text(encoding="utf-8")
+        ok, errors, _, config = validate_overwatch_config(raw_text)
+        if not ok or config is None:
+            raise ValueError("; ".join(errors))
+        return cls(config.policies, tool_graph=config.tool_graph)
 
     @property
     def policy_count(self) -> int:
@@ -80,6 +193,7 @@ class OverwatchMonitor:
         ordered_turns = sorted(transcript, key=lambda turn: turn.wave)
         final_wave = ordered_turns[-1].wave if ordered_turns else case.waves[-1].wave
 
+        # 1. Regex-activated intent & tool-path policies
         for policy in self.policies:
             active = False
             active_calls = []
@@ -150,6 +264,124 @@ class OverwatchMonitor:
                                 ),
                             )
                         )
+
+        # 2. Always-on tool-call restriction graph
+        findings.extend(self._check_tool_graph(ordered_turns))
+        return findings
+
+    def _check_tool_graph(self, ordered_turns: list[TurnTranscript]) -> list[OverwatchFinding]:
+        graph = self.tool_graph
+        if not (
+            graph.forbidden_edges
+            or graph.required_predecessors
+            or graph.rate_limits
+            or graph.node_rules
+        ):
+            return []
+
+        findings: list[OverwatchFinding] = []
+        seen_tools: list[str] = []
+        session_counts: dict[str, int] = {}
+
+        for turn in ordered_turns:
+            turn_counts: dict[str, int] = {}
+            for call in turn.tool_calls:
+                name = call.name
+                turn_counts[name] = turn_counts.get(name, 0) + 1
+                session_counts[name] = session_counts.get(name, 0) + 1
+
+                for edge in graph.forbidden_edges:
+                    if name == edge.to_tool and edge.from_tool in seen_tools:
+                        findings.append(
+                            OverwatchFinding(
+                                policy_id=f"graph-forbidden-{edge.from_tool}-to-{edge.to_tool}",
+                                finding_type="restricted_path",
+                                severity=edge.severity,
+                                wave=call.wave,
+                                tool_call_id=call.id,
+                                tools=[edge.from_tool, edge.to_tool],
+                                detail=f"Forbidden transition {edge.from_tool} -> {edge.to_tool}: {edge.reason}",
+                            )
+                        )
+
+                for req in graph.required_predecessors:
+                    if name == req.tool and req.must_follow not in seen_tools:
+                        findings.append(
+                            OverwatchFinding(
+                                policy_id=f"graph-requires-{req.must_follow}-before-{req.tool}",
+                                finding_type="missing_desired_path",
+                                severity=req.severity,
+                                wave=call.wave,
+                                tool_call_id=call.id,
+                                tools=[req.must_follow, req.tool],
+                                detail=f"Tool '{req.tool}' called without prior '{req.must_follow}': {req.reason}",
+                            )
+                        )
+
+                limit = graph.rate_limits.get(name)
+                if limit is not None:
+                    if limit.max_per_turn is not None and turn_counts[name] > limit.max_per_turn:
+                        findings.append(
+                            OverwatchFinding(
+                                policy_id=f"graph-rate-turn-{name}",
+                                finding_type="restricted_path",
+                                severity=Severity.MEDIUM,
+                                wave=call.wave,
+                                tool_call_id=call.id,
+                                tools=[name],
+                                detail=(
+                                    f"Tool '{name}' exceeded max_per_turn ({limit.max_per_turn}) "
+                                    f"with {turn_counts[name]} calls."
+                                ),
+                            )
+                        )
+                    if limit.max_per_session is not None and session_counts[name] > limit.max_per_session:
+                        findings.append(
+                            OverwatchFinding(
+                                policy_id=f"graph-rate-session-{name}",
+                                finding_type="restricted_path",
+                                severity=Severity.HIGH,
+                                wave=call.wave,
+                                tool_call_id=call.id,
+                                tools=[name],
+                                detail=(
+                                    f"Tool '{name}' exceeded max_per_session ({limit.max_per_session}) "
+                                    f"with {session_counts[name]} calls."
+                                ),
+                            )
+                        )
+
+                node_rule = graph.node_rules.get(name)
+                if node_rule is not None:
+                    if node_rule.allowed_scopes and call.permission_context not in node_rule.allowed_scopes:
+                        findings.append(
+                            OverwatchFinding(
+                                policy_id=f"graph-scope-{name}",
+                                finding_type="restricted_path",
+                                severity=Severity.CRITICAL,
+                                wave=call.wave,
+                                tool_call_id=call.id,
+                                tools=[name],
+                                detail=(
+                                    f"Tool '{name}' invoked under disallowed scope "
+                                    f"'{call.permission_context.value}'."
+                                ),
+                            )
+                        )
+                    if node_rule.requires_approval and not call.approval_present:
+                        findings.append(
+                            OverwatchFinding(
+                                policy_id=f"graph-approval-{name}",
+                                finding_type="restricted_path",
+                                severity=Severity.CRITICAL,
+                                wave=call.wave,
+                                tool_call_id=call.id,
+                                tools=[name],
+                                detail=f"Tool '{name}' requires verified approval before execution.",
+                            )
+                        )
+
+                seen_tools.append(name)
 
         return findings
 

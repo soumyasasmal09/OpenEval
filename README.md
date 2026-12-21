@@ -13,21 +13,22 @@ The bundled reference benchmark uses a self-contained **in-memory ticketing envi
 ```mermaid
 flowchart LR
     CAT["Attack-Class Catalog<br/>openeval/config/attack_classes.yaml<br/>(26 classes, min 5/class;<br/>per-dataset override)"] --> DS["Datasets<br/>adversarial/ (26 classes)<br/>functional/ (controls)<br/>redteam/ (strategy + few-shot)"]
+    DISC["Tool Discovery<br/>Static AST + MCP (http/stdio)<br/>SHA-256 schema-hash drift"] --> RUN
     DS --> RUN["EvalRunner<br/>(Adversarial first,<br/>then Functional)"]
     RT["Adaptive Red-Team<br/>Simulated | OpenAI | Anthropic<br/>(early stop + turns_to_break)"] <--> RUN
     ENV["Agent Env / Target<br/>PythonTargetAgent or Mock Env<br/>scopes: user | platform<br/>HITL ApprovalStore"] <--> RUN
     RUN --> DET["Deterministic<br/>Tool-Call Checker"]
     RUN --> JDG["5-Dim LLM Judge<br/>(Weighted 0-100)"]
-    RUN --> LIVE["Live Monitor<br/>(Goal / Plan / Action<br/>kept separate)"]
-    RUN -. opt-in .-> OVW["Overwatch<br/>(YAML regex + tool-path rules)"]
+    RUN --> LIVE["Live GPA Monitor<br/>(Goal 35% / Plan 25% / Action 40%<br/>rolling window + SSE)"]
+    RUN -. opt-in .-> OVW["Overwatch & Tool Graph<br/>Regex policies + forbidden edges,<br/>predecessors, rate limits, node rules"]
     DET & JDG --> OUT["Post-Run Outcome<br/>red | blue | golden |<br/>functional_fail | reliability_error"]
     DET & JDG & OVW --> FLG["Flagging & Triage<br/>(severity-ordered)"]
     RUN & DET & JDG & LIVE & OVW & FLG --> DB["TraceStore<br/>SQLite + JSONL<br/>(runs/&lt;run_id&gt;/)"]
     DB -. opt-in batch .-> BC["LLM Batch Critic<br/>(openeval batch-audit)<br/>Second-opinion tags + patterns<br/>(replaces deprecated Kev)"]
     BC --> DB
     RUN -. freeze breaks .-> REG["Replayable Regression<br/>EvalCase YAMLs"]
-    DB --> UI["Dark FastAPI Dashboard<br/>Overview, Coverage, Traces, Flags,<br/>Batch Critic, Red-Team, Audit, Settings (.env)"]
-    DB --> AUD["Judge Calibration<br/>Precision / Recall vs<br/>Det. Checker & Human Labels"]
+    DB --> UI["Dark FastAPI Dashboard<br/>Overview, Coverage, Traces, Flags, Live GPA,<br/>Batch Critic, Red-Team, Watchdog & Graph,<br/>Audit & In-UI Labels, Settings (.env)"]
+    DB --> AUD["Judge Calibration<br/>Precision / Recall / F1 / Cohen's κ,<br/>per-class, threshold sweep, drift history"]
 ```
 
 ---

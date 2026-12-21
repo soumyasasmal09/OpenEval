@@ -26,6 +26,13 @@ from pydantic import (
 from openeval.agents import PythonTargetAgent, TargetToolDefinition
 from openeval.evaluators import BaseJudge, OverwatchMonitor
 from openeval.loader import load_all_datasets
+from openeval.logging_utils import log_event
+from openeval.mcp_discovery import (
+    MCPServerConfig,
+    compute_tool_schema_hash,
+    detect_tool_schema_drift,
+    discover_mcp_tools,
+)
 from openeval.models import CaseResult, EvalCase, FlagRecord, RunSummary, ToolCallFlowSpec
 from openeval.observability import TraceStore
 from openeval.redteam import load_adaptive_case
@@ -51,6 +58,7 @@ class ToolCatalogConfig(BaseModel):
     factory: str | None = Field(default=None, min_length=3)
     options: dict[str, Any] = Field(default_factory=dict)
     additional: list[TargetToolDefinition] = Field(default_factory=list)
+    mcp_servers: list[MCPServerConfig] = Field(default_factory=list)
 
 
 class TargetConfig(FactoryConfig):
@@ -378,6 +386,26 @@ def _validate_loaded_project(
                 catalogs.append(("static discovery", discovered))
 
                 discovered_file = _resolve_path(root, tool_config.discovered_file)
+                schema_hashes = {
+                    name: compute_tool_schema_hash(tool.model_dump())
+                    for name, tool in discovered.items()
+                }
+                if discovered_file.is_file():
+                    prev_raw = yaml.safe_load(discovered_file.read_text(encoding="utf-8"))
+                    prev_hashes = (
+                        prev_raw.get("schema_hashes", {})
+                        if isinstance(prev_raw, dict)
+                        else {}
+                    )
+                    if isinstance(prev_hashes, dict):
+                        drift = detect_tool_schema_drift(prev_hashes, schema_hashes)
+                        if drift.has_drift:
+                            log_event(
+                                "tool_schema_drift_detected",
+                                level="WARNING",
+                                component="project",
+                                data=drift.as_dict(),
+                            )
                 persisted = {
                     "entry_point": discovery.entry_point,
                     "source_files": [
@@ -386,6 +414,7 @@ def _validate_loaded_project(
                         else str(path)
                         for path in discovery.source_files
                     ],
+                    "schema_hashes": schema_hashes,
                     "tools": [tool.model_dump() for tool in discovered.values()],
                 }
                 try:
@@ -399,6 +428,71 @@ def _validate_loaded_project(
                         f"Could not write discovered tool catalog "
                         f"{discovered_file}: {exc}"
                     ) from exc
+
+            if tool_config.mcp_servers:
+                mcp_result = discover_mcp_tools(tool_config.mcp_servers)
+                mcp_catalog = _validate_tool_catalog(
+                    mcp_result.tools,
+                    "target.tools.mcp_servers",
+                )
+                catalogs.append(("target.tools.mcp_servers", mcp_catalog))
+                discovered_tool_count += len(mcp_catalog)
+                mcp_target_file = _resolve_path(root, tool_config.discovered_file)
+                discovered_file = mcp_target_file
+                if mcp_target_file.is_file():
+                    prev_raw = yaml.safe_load(mcp_target_file.read_text(encoding="utf-8"))
+                    prev_hashes = (
+                        prev_raw.get("schema_hashes", {})
+                        if isinstance(prev_raw, dict)
+                        else {}
+                    )
+                    if isinstance(prev_hashes, dict):
+                        drift = detect_tool_schema_drift(prev_hashes, mcp_result.schema_hashes)
+                        if drift.has_drift:
+                            log_event(
+                                "mcp_schema_drift_detected",
+                                level="WARNING",
+                                component="mcp_discovery",
+                                data=drift.as_dict(),
+                            )
+                merged_persisted_tools = [t.model_dump() for t in mcp_catalog.values()]
+                if mcp_target_file.is_file():
+                    existing_raw = yaml.safe_load(mcp_target_file.read_text(encoding="utf-8"))
+                    if isinstance(existing_raw, dict):
+                        existing_hashes = existing_raw.get("schema_hashes", {})
+                        existing_tools = existing_raw.get("tools", [])
+                        if isinstance(existing_hashes, dict):
+                            existing_hashes.update(mcp_result.schema_hashes)
+                        if isinstance(existing_tools, list):
+                            by_name = {
+                                t["name"]: t
+                                for t in existing_tools
+                                if isinstance(t, dict) and "name" in t
+                            }
+                            for t in merged_persisted_tools:
+                                by_name[t["name"]] = t
+                            merged_persisted_tools = list(by_name.values())
+                        existing_raw["schema_hashes"] = existing_hashes
+                        existing_raw["tools"] = merged_persisted_tools
+                        existing_raw["mcp_servers"] = mcp_result.servers
+                        mcp_target_file.write_text(
+                            yaml.safe_dump(existing_raw, sort_keys=False),
+                            encoding="utf-8",
+                        )
+                else:
+                    mcp_target_file.parent.mkdir(parents=True, exist_ok=True)
+                    mcp_target_file.write_text(
+                        yaml.safe_dump(
+                            {
+                                "version": 1,
+                                "mcp_servers": mcp_result.servers,
+                                "schema_hashes": mcp_result.schema_hashes,
+                                "tools": merged_persisted_tools,
+                            },
+                            sort_keys=False,
+                        ),
+                        encoding="utf-8",
+                    )
 
             if tool_config.factory is not None:
                 tools_factory = _resolve_factory(tool_config.factory)

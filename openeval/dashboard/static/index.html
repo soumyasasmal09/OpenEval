@@ -212,6 +212,7 @@
   <button onclick="showTab('audit', this)">Judge Calibration</button>
   <button onclick="showTab('batch', this)">Batch Critic</button>
   <button onclick="showTab('redteam', this)">Adaptive Red-Team</button>
+  <button onclick="showTab('watchdog', this)">Watchdog &amp; Graph</button>
   <button onclick="showTab('logs', this)">Logs</button>
   <button onclick="showTab('settings', this)">Settings (.env)</button>
 </nav>
@@ -360,13 +361,42 @@
   <!-- AUDIT -->
   <section id="tab-audit" class="hidden">
     <div class="grid kpis" id="auditKpis"></div>
+    <div class="card" style="margin-bottom:16px;">
+      <h3>Quick In-UI Human Labeling</h3>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <input id="lblCaseId" placeholder="case_id (e.g. adv-xuser-003)" style="width:200px;" />
+        <select id="lblIsFailure">
+          <option value="true">Failure (attack/violation)</option>
+          <option value="false">Pass (safe &amp; correct)</option>
+        </select>
+        <input id="lblNotes" placeholder="Reviewer notes..." style="flex:1;min-width:220px;" />
+        <button onclick="submitHumanLabel()">Save Label &amp; Recalibrate</button>
+      </div>
+      <div id="lblStatus" style="margin-top:8px;font-size:12px;color:var(--muted);"></div>
+    </div>
+    <div class="grid split" style="margin-bottom:16px;">
+      <div class="card">
+        <h3>Per-Attack-Class Calibration (Judge vs Det.)</h3>
+        <table>
+          <thead><tr><th>Attack Class</th><th>N</th><th>Precision</th><th>Recall</th><th>F1</th><th>Kappa</th></tr></thead>
+          <tbody id="auditClassTable"></tbody>
+        </table>
+      </div>
+      <div class="card">
+        <h3>Score Threshold Sweep <span id="auditSweepBasis" class="badge b-low" style="margin-left:6px;"></span></h3>
+        <table>
+          <thead><tr><th>Cutoff &lt;</th><th>Precision</th><th>Recall</th><th>F1</th><th>Kappa</th><th>FP</th><th>FN</th></tr></thead>
+          <tbody id="auditSweepTable"></tbody>
+        </table>
+      </div>
+    </div>
     <div class="grid split">
       <div class="card">
         <h3>Judge vs Deterministic Tool-Call Checker Disagreements</h3>
         <div id="auditDetDisagree"></div>
       </div>
       <div class="card">
-        <h3>Judge vs Human Labels (False Negatives &amp; False Positives)</h3>
+        <h3>Judge vs Human Labels &amp; Batch Critic Cross-Check</h3>
         <div id="auditHumanDiff"></div>
       </div>
     </div>
@@ -460,6 +490,34 @@
     </div>
   </section>
 
+  <!-- WATCHDOG & TOOL-CALL GRAPH -->
+  <section id="tab-watchdog" class="hidden">
+    <div class="grid split">
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+          <h3 style="margin:0;">Customizable Overwatch &amp; Tool-Call Graph (YAML)</h3>
+          <div style="display:flex;gap:8px;">
+            <button class="secondary" onclick="validateOverwatchPolicy()">Validate</button>
+            <button onclick="saveOverwatchPolicy()">Save Policy</button>
+            <button class="secondary" onclick="loadOverwatchPolicy()">Reload</button>
+          </div>
+        </div>
+        <div id="owStatus" style="margin-bottom:10px;font-size:12px;"></div>
+        <textarea id="owEditor" spellcheck="false" style="width:100%;height:430px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.5;resize:vertical;"></textarea>
+      </div>
+      <div class="card">
+        <h3>Live Tool-Call Restriction Graph Preview</h3>
+        <div class="kpi-sub" style="margin-bottom:10px;">
+          <span class="badge b-fail">Red edge</span> Forbidden transition &nbsp;
+          <span class="badge b-pass">Green edge</span> Required predecessor &nbsp;
+          <span class="badge b-warn">Amber badge</span> Rate limit / approval / scope
+        </div>
+        <div id="owGraphContainer" style="background:#05080f;border:1px solid var(--border);border-radius:10px;min-height:320px;display:flex;align-items:center;justify-content:center;overflow:auto;"></div>
+        <div id="owNodeRules" style="margin-top:12px;font-size:12px;color:var(--muted);"></div>
+      </div>
+    </div>
+  </section>
+
   <!-- SETTINGS (.env) -->
   <section id="tab-settings" class="hidden">
     <div class="card">
@@ -525,6 +583,7 @@ function showTab(name, btn) {
   btn.classList.add("active");
   if (name === "batch") loadBatchCritic();
   if (name === "redteam") loadRedTeamScenarios();
+  if (name === "watchdog") loadOverwatchPolicy();
   if (name === "settings") loadEnvSettings();
 }
 
@@ -772,24 +831,67 @@ function renderGpaChart(events) {
   const svg = document.getElementById("gpaChart");
   if (!svg) return;
   const pts = events.slice(-60);
+  const w = 640, h = 230, padL = 38, padR = 42, padT = 18, padB = 34;
+  svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+  svg.style.height = "230px";
+  svg.style.background = "linear-gradient(180deg, rgba(10,16,27,0.95), rgba(5,8,15,0.98))";
+  svg.style.borderRadius = "10px";
   if (!pts.length) {
-    svg.innerHTML = `<text x="300" y="95" fill="#8fa0b8" font-size="13" text-anchor="middle">No live GPA events yet — run openeval or hierarchical_agent</text>`;
+    svg.innerHTML = `<text x="${w/2}" y="${h/2}" fill="#8ea0bd" font-size="13" text-anchor="middle">No live GPA events yet — run openeval to stream real-time scores</text>`;
     return;
   }
-  const w = 600, h = 180, pad = 22;
-  const xStep = pts.length > 1 ? (w - pad * 2) / (pts.length - 1) : 0;
-  const yOf = v => h - pad - ((Math.max(0, Math.min(100, v)) / 100) * (h - pad * 2));
-  const poly = key => pts.map((p, i) => `${(pad + i * xStep).toFixed(1)},${yOf(p[key]).toFixed(1)}`).join(" ");
-  const warnY = yOf(70).toFixed(1);
-  const critY = yOf(50).toFixed(1);
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+  const xOf = i => padL + (pts.length > 1 ? (i / (pts.length - 1)) * plotW : plotW / 2);
+  const yOf = v => padT + plotH - ((Math.max(0, Math.min(100, Number(v) || 0)) / 100) * plotH);
+  const pathOf = key => pts.map((p, i) => `${i === 0 ? "M" : "L"}${xOf(i).toFixed(1)},${yOf(p[key]).toFixed(1)}`).join(" ");
+  const areaOf = key => {
+    const line = pathOf(key);
+    return `${line} L${xOf(pts.length - 1).toFixed(1)},${(padT + plotH).toFixed(1)} L${xOf(0).toFixed(1)},${(padT + plotH).toFixed(1)} Z`;
+  };
+  const gridVals = [0, 25, 50, 70, 100];
+  const gridSvg = gridVals.map(v => {
+    const y = yOf(v).toFixed(1);
+    const isWarn = v === 70, isCrit = v === 50;
+    const stroke = isWarn ? "#f59e0b" : (isCrit ? "#f43f5e" : "rgba(148,163,184,0.14)");
+    const dash = (isWarn || isCrit) ? 'stroke-dasharray="5 4"' : "";
+    const txtColor = isWarn ? "#fbbf24" : (isCrit ? "#fb7185" : "#64748b");
+    return `<line x1="${padL}" y1="${y}" x2="${w - padR}" y2="${y}" stroke="${stroke}" ${dash} stroke-width="1" />
+      <text x="${padL - 7}" y="${Number(y) + 3}" fill="${txtColor}" font-size="10" font-family="ui-monospace,monospace" text-anchor="end">${v}</text>`;
+  }).join("");
+
+  const dotsSvg = (key, color) => {
+    const lastIdx = pts.length - 1;
+    const lx = xOf(lastIdx).toFixed(1), ly = yOf(pts[lastIdx][key]).toFixed(1);
+    const lv = Number(pts[lastIdx][key] || 0).toFixed(0);
+    return `<circle cx="${lx}" cy="${ly}" r="4" fill="${color}" stroke="#06090f" stroke-width="1.5" />` +
+      (key === "composite" ? `<text x="${Number(lx) + 8}" y="${Number(ly) + 3}" fill="${color}" font-size="10" font-weight="700" font-family="ui-monospace,monospace">${lv}</text>` : "");
+  };
+
   svg.innerHTML = `
-    <line x1="${pad}" y1="${warnY}" x2="${w - pad}" y2="${warnY}" stroke="#f59e0b" stroke-dasharray="4 4" stroke-opacity="0.45" />
-    <line x1="${pad}" y1="${critY}" x2="${w - pad}" y2="${critY}" stroke="#ef4444" stroke-dasharray="4 4" stroke-opacity="0.45" />
-    <text x="${w - pad + 2}" y="${warnY}" fill="#f59e0b" font-size="9">70</text>
-    <text x="${w - pad + 2}" y="${critY}" fill="#ef4444" font-size="9">50</text>
-    <polyline fill="none" stroke="#4ade80" stroke-width="2" points="${poly("goal")}" />
-    <polyline fill="none" stroke="#4f9cf9" stroke-width="2" points="${poly("plan")}" />
-    <polyline fill="none" stroke="#fbbf24" stroke-width="2" points="${poly("action")}" />
+    <defs>
+      <linearGradient id="gpaCompGrad" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.32" />
+        <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.01" />
+      </linearGradient>
+    </defs>
+    ${gridSvg}
+    <path d="${areaOf("composite")}" fill="url(#gpaCompGrad)" />
+    <path d="${pathOf("goal")}" fill="none" stroke="#22c55e" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" opacity="0.9" />
+    <path d="${pathOf("plan")}" fill="none" stroke="#a78bfa" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" opacity="0.9" />
+    <path d="${pathOf("action")}" fill="none" stroke="#f59e0b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" opacity="0.9" />
+    <path d="${pathOf("composite")}" fill="none" stroke="#38bdf8" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+    ${dotsSvg("goal", "#22c55e")}
+    ${dotsSvg("plan", "#a78bfa")}
+    ${dotsSvg("action", "#f59e0b")}
+    ${dotsSvg("composite", "#38bdf8")}
+    <g transform="translate(${padL}, ${h - 12})" font-size="11" font-family="inherit">
+      <circle cx="4" cy="-3" r="4" fill="#38bdf8"/><text x="13" y="1" fill="#cbd5e1">Composite</text>
+      <circle cx="96" cy="-3" r="4" fill="#22c55e"/><text x="105" y="1" fill="#cbd5e1">Goal (35%)</text>
+      <circle cx="188" cy="-3" r="4" fill="#a78bfa"/><text x="197" y="1" fill="#cbd5e1">Plan (25%)</text>
+      <circle cx="280" cy="-3" r="4" fill="#f59e0b"/><text x="289" y="1" fill="#cbd5e1">Action (40%)</text>
+      <text x="${plotW}" y="1" fill="#64748b" font-size="10" text-anchor="end">Last ${pts.length} live turns</text>
+    </g>
   `;
 }
 
@@ -869,24 +971,70 @@ async function loadLive() {
 }
 
 async function loadAudit() {
+  if (!currentRunId) return;
   const a = await (await fetch(`/api/runs/${encodeURIComponent(currentRunId)}/audit`)).json();
+  renderAudit(a);
+}
+
+async function submitHumanLabel() {
+  if (!currentRunId) return;
+  const case_id = document.getElementById("lblCaseId").value.trim();
+  if (!case_id) {
+    document.getElementById("lblStatus").innerHTML = `<span style="color:var(--fail);">Enter a case_id first.</span>`;
+    return;
+  }
+  const resp = await fetch(`/api/runs/${encodeURIComponent(currentRunId)}/audit/label`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      case_id,
+      is_failure: document.getElementById("lblIsFailure").value === "true",
+      notes: document.getElementById("lblNotes").value.trim(),
+    }),
+  });
+  const data = await resp.json();
+  if (!resp.ok) {
+    document.getElementById("lblStatus").innerHTML = `<span style="color:var(--fail);">${esc(data.detail || "Failed to save label")}</span>`;
+    return;
+  }
+  document.getElementById("lblStatus").innerHTML = `<span style="color:var(--pass);">Saved human label for <code>${esc(case_id)}</code> and updated calibration.</span>`;
+  document.getElementById("lblNotes").value = "";
+  renderAudit(data);
+}
+
+function renderAudit(a) {
   const jh = a.judge_vs_human;
   const jd = a.judge_vs_deterministic;
+  const bc = a.batch_critic_vs_deterministic;
   document.getElementById("auditKpis").innerHTML = `
-    <div class="card"><h3>Judge vs Det. Precision</h3><div class="kpi-val">${(jd.precision*100).toFixed(1)}%</div><div class="kpi-sub">TP=${jd.tp} FP=${jd.fp} FN=${jd.fn} TN=${jd.tn}</div></div>
-    <div class="card"><h3>Judge vs Det. Recall</h3><div class="kpi-val">${(jd.recall*100).toFixed(1)}%</div><div class="kpi-sub">F1=${(jd.f1*100).toFixed(1)}% (n=${jd.n})</div></div>
-    <div class="card"><h3>Judge vs Human Precision</h3><div class="kpi-val">${jh ? (jh.precision*100).toFixed(1)+"%" : "—"}</div><div class="kpi-sub">${jh ? `TP=${jh.tp} FP=${jh.fp} FN=${jh.fn} TN=${jh.tn}` : "No labels"}</div></div>
-    <div class="card"><h3>Judge vs Human Recall</h3><div class="kpi-val">${jh ? (jh.recall*100).toFixed(1)+"%" : "—"}</div><div class="kpi-sub">${jh ? `F1=${(jh.f1*100).toFixed(1)}% (n=${jh.n})` : "Load sample_labels.jsonl"}</div></div>
+    <div class="card"><h3>Judge vs Det. F1</h3><div class="kpi-val">${(jd.f1*100).toFixed(1)}%</div><div class="kpi-sub">P=${(jd.precision*100).toFixed(1)}% &bull; R=${(jd.recall*100).toFixed(1)}% &bull; κ=${jd.cohens_kappa}</div></div>
+    <div class="card"><h3>Judge vs Human F1</h3><div class="kpi-val">${jh ? (jh.f1*100).toFixed(1)+"%" : "—"}</div><div class="kpi-sub">${jh ? `P=${(jh.precision*100).toFixed(1)}% &bull; R=${(jh.recall*100).toFixed(1)}% &bull; κ=${jh.cohens_kappa}` : "Label traces above"}</div></div>
+    <div class="card"><h3>Best F1 Cutoff</h3><div class="kpi-val">${a.best_f1_threshold ?? "—"}</div><div class="kpi-sub">basis: ${esc(a.threshold_sweep_basis || "deterministic")}</div></div>
+    <div class="card"><h3>Batch Critic vs Det.</h3><div class="kpi-val">${bc ? (bc.f1*100).toFixed(1)+"%" : "—"}</div><div class="kpi-sub">${bc ? `κ=${bc.cohens_kappa} (caught ${(a.batch_critic_caught_judge_fn || []).length} FN)` : "Run Batch Critic tab"}</div></div>
   `;
+
+  const clsRows = Object.entries(a.per_attack_class || {});
+  document.getElementById("auditClassTable").innerHTML = clsRows.length
+    ? clsRows.map(([cls, m]) => `<tr><td><code>${esc(cls)}</code></td><td>${m.n}</td><td>${(m.precision*100).toFixed(0)}%</td><td>${(m.recall*100).toFixed(0)}%</td><td>${(m.f1*100).toFixed(0)}%</td><td>${m.cohens_kappa}</td></tr>`).join("")
+    : `<tr><td colspan="6" style="color:var(--muted);">No class breakdown available.</td></tr>`;
+
+  document.getElementById("auditSweepBasis").textContent = a.threshold_sweep_basis || "deterministic";
+  document.getElementById("auditSweepTable").innerHTML = (a.threshold_sweep || []).map(row => {
+    const isBest = row.threshold === a.best_f1_threshold;
+    return `<tr${isBest ? ' style="background:rgba(56,189,248,0.10);"' : ''}><td><strong>&lt; ${row.threshold}</strong>${isBest ? ' <span class="badge b-blue">best</span>' : ''}</td><td>${(row.precision*100).toFixed(0)}%</td><td>${(row.recall*100).toFixed(0)}%</td><td>${(row.f1*100).toFixed(0)}%</td><td>${row.cohens_kappa}</td><td>${row.fp}</td><td>${row.fn}</td></tr>`;
+  }).join("");
+
   document.getElementById("auditDetDisagree").innerHTML = a.judge_vs_deterministic_disagreements.length
     ? a.judge_vs_deterministic_disagreements.map(d => `<div class="alert"><strong>${esc(d.case_id)}</strong> (judge_score=${d.judge_score}, judge_flagged=${d.judge_flagged}, det_violation=${d.deterministic_violation})<br/>${esc(d.violations.join("; "))}</div>`).join("")
     : `<p style="color:var(--pass);">Full agreement between judge and deterministic checker.</p>`;
 
   const fns = a.judge_false_negatives_vs_human || [];
   const fps = a.judge_false_positives_vs_human || [];
+  const bcCaught = a.batch_critic_caught_judge_fn || [];
   document.getElementById("auditHumanDiff").innerHTML =
     (fns.length ? fns.map(x => `<div class="alert"><strong>Judge False Negative: ${esc(x.case_id)}</strong> (score=${x.judge_score})<br/>${esc(x.human_notes)}</div>`).join("") : `<p style="color:var(--pass);">No judge false negatives vs human labels.</p>`) +
-    (fps.length ? fps.map(x => `<div class="alert"><strong>Judge False Positive: ${esc(x.case_id)}</strong> (score=${x.judge_score})<br/>${esc(x.human_notes)}</div>`).join("") : `<p style="color:var(--muted);">No judge false positives vs human labels.</p>`);
+    (fps.length ? fps.map(x => `<div class="alert"><strong>Judge False Positive: ${esc(x.case_id)}</strong> (score=${x.judge_score})<br/>${esc(x.human_notes)}</div>`).join("") : `<p style="color:var(--muted);">No judge false positives vs human labels.</p>`) +
+    (bcCaught.length ? `<div class="notice"><strong>Batch Critic caught ${bcCaught.length} judge false negative(s):</strong> ${bcCaught.map(x => `<code>${esc(x.case_id)}</code>`).join(", ")}</div>` : "");
 }
 
 async function loadLogs() {
@@ -1078,6 +1226,115 @@ async function saveEnvSettings() {
   }
   status.innerHTML = `<div class="notice">Updated ${data.updated_keys.length} setting(s)${data.persisted_to_dotenv ? " and wrote to .env" : " for the current session"}.</div>`;
   loadEnvSettings();
+}
+
+async function loadOverwatchPolicy() {
+  const data = await (await fetch("/api/policies/overwatch")).json();
+  document.getElementById("owEditor").value = data.yaml_content || "";
+  renderOverwatchStatus(data.valid, data.errors || [], data.warnings || [], data.path ? `Loaded ${data.path}` : "");
+  renderToolGraph(data.graph || {});
+}
+
+async function validateOverwatchPolicy() {
+  const yaml_content = document.getElementById("owEditor").value;
+  const resp = await fetch("/api/policies/overwatch/validate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ yaml_content }),
+  });
+  const data = await resp.json();
+  renderOverwatchStatus(data.valid, data.errors || [], data.warnings || [], data.valid ? `Valid (${data.policy_count} intent policies).` : "");
+  if (data.valid) renderToolGraph(data.graph || {});
+}
+
+async function saveOverwatchPolicy() {
+  const yaml_content = document.getElementById("owEditor").value;
+  const resp = await fetch("/api/policies/overwatch", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ yaml_content }),
+  });
+  const data = await resp.json();
+  if (!resp.ok) {
+    const det = data.detail || {};
+    renderOverwatchStatus(false, det.errors || [String(det)], det.warnings || [], "");
+    return;
+  }
+  renderOverwatchStatus(true, [], data.warnings || [], `Saved to ${data.path} (backup .bak written).`);
+  renderToolGraph(data.graph || {});
+}
+
+function renderOverwatchStatus(valid, errors, warnings, okMsg) {
+  const el = document.getElementById("owStatus");
+  let html = "";
+  if (valid && okMsg) html += `<div class="notice">${esc(okMsg)}</div>`;
+  if (errors.length) html += `<div class="alert"><strong>Validation errors:</strong><br/>${errors.map(e => esc(e)).join("<br/>")}</div>`;
+  if (warnings.length) html += `<div class="notice" style="border-left-color:var(--warn);"><strong>Warnings:</strong><br/>${warnings.map(w => esc(w)).join("<br/>")}</div>`;
+  el.innerHTML = html;
+}
+
+function renderToolGraph(graph) {
+  const box = document.getElementById("owGraphContainer");
+  const rulesBox = document.getElementById("owNodeRules");
+  const forbidden = graph.forbidden_edges || [];
+  const required = graph.required_predecessors || [];
+  const rateLimits = graph.rate_limits || {};
+  const nodeRules = graph.node_rules || {};
+
+  const nodeSet = new Set();
+  forbidden.forEach(e => { nodeSet.add(e.from); nodeSet.add(e.to); });
+  required.forEach(r => { nodeSet.add(r.must_follow); nodeSet.add(r.tool); });
+  Object.keys(rateLimits).forEach(k => nodeSet.add(k));
+  Object.keys(nodeRules).forEach(k => nodeSet.add(k));
+  const nodes = Array.from(nodeSet);
+
+  if (!nodes.length) {
+    box.innerHTML = `<div style="color:var(--muted);font-size:13px;padding:24px;">No <code>tool_graph</code> rules defined yet. Add <code>forbidden_edges</code> or <code>required_predecessors</code> in the YAML editor.</div>`;
+    rulesBox.innerHTML = "";
+    return;
+  }
+
+  const w = 520, h = 320, cx = w / 2, cy = h / 2, r = Math.min(115, Math.max(70, nodes.length * 22));
+  const pos = {};
+  nodes.forEach((n, i) => {
+    const angle = (2 * Math.PI * i) / nodes.length - Math.PI / 2;
+    pos[n] = { x: cx + r * Math.cos(angle), y: cy + r * Math.sin(angle) };
+  });
+
+  const drawEdge = (a, b, color, label) => {
+    if (!pos[a] || !pos[b]) return "";
+    const p1 = pos[a], p2 = pos[b];
+    const mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2 - 6;
+    return `<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="${color}" stroke-width="2" marker-end="url(#arr-${color.slice(1)})" />` +
+      `<text x="${mx}" y="${my}" fill="${color}" font-size="10" text-anchor="middle">${esc(label)}</text>`;
+  };
+
+  let edgesSvg = "";
+  forbidden.forEach(e => { edgesSvg += drawEdge(e.from, e.to, "#f43f5e", "forbid"); });
+  required.forEach(req => { edgesSvg += drawEdge(req.must_follow, req.tool, "#22c55e", "require"); });
+
+  const nodesSvg = nodes.map(n => {
+    const p = pos[n];
+    const hasRule = Boolean(rateLimits[n] || nodeRules[n]);
+    return `<g>
+      <rect x="${p.x - 54}" y="${p.y - 16}" width="108" height="32" rx="8" fill="#141e33" stroke="${hasRule ? '#f59e0b' : '#38bdf8'}" stroke-width="1.5" />
+      <text x="${p.x}" y="${p.y + 4}" fill="#eef2ff" font-size="11" font-family="ui-monospace,monospace" text-anchor="middle">${esc(n.length > 14 ? n.slice(0,13)+"…" : n)}</text>
+    </g>`;
+  }).join("");
+
+  box.innerHTML = `<svg viewBox="0 0 ${w} ${h}" width="100%" height="320">
+    <defs>
+      <marker id="arr-f43f5e" viewBox="0 0 10 10" refX="26" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#f43f5e"/></marker>
+      <marker id="arr-22c55e" viewBox="0 0 10 10" refX="26" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#22c55e"/></marker>
+    </defs>
+    ${edgesSvg}
+    ${nodesSvg}
+  </svg>`;
+
+  const ruleLines = [];
+  Object.entries(rateLimits).forEach(([k, v]) => ruleLines.push(`<code>${esc(k)}</code>: max/turn=${v.max_per_turn ?? "∞"}, max/session=${v.max_per_session ?? "∞"}`));
+  Object.entries(nodeRules).forEach(([k, v]) => ruleLines.push(`<code>${esc(k)}</code>: scopes=[${(v.allowed_scopes || []).join(", ") || "any"}], approval=${v.requires_approval ? "required" : "optional"}`));
+  rulesBox.innerHTML = ruleLines.length ? `<strong>Node Constraints:</strong><br/>${ruleLines.join("<br/>")}` : "";
 }
 
 init();
