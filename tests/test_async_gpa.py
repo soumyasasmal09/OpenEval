@@ -11,8 +11,16 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from hierarchical_agent import AgentContext, HierarchicalOrchestrator
-from hierarchical_agent import logging_utils as h_log
+try:
+    from hierarchical_agent import AgentContext, HierarchicalOrchestrator
+    from hierarchical_agent import logging_utils as h_log
+
+    _HAS_HIERARCHICAL_AGENT = True
+except ImportError:  # optional demo not included in clean clone / wheel
+    AgentContext = None  # type: ignore[assignment]
+    HierarchicalOrchestrator = None  # type: ignore[assignment]
+    h_log = None  # type: ignore[assignment]
+    _HAS_HIERARCHICAL_AGENT = False
 from openeval import logging_utils as oe_log
 from openeval.agents import build_agent
 from openeval.dashboard import create_app
@@ -85,6 +93,10 @@ class TestAsyncAndLiveGPA(unittest.TestCase):
             finally:
                 oe_log.configure_logging(log_dir=Path("logs"))
 
+    @unittest.skipUnless(
+        _HAS_HIERARCHICAL_AGENT,
+        "optional hierarchical_agent demo is not included in this repository",
+    )
     def test_hierarchical_agent_async_dag_and_gpa(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             log_dir = Path(tmp) / "logs"

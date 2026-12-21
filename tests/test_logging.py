@@ -11,8 +11,16 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from hierarchical_agent import AgentContext, HierarchicalOrchestrator
-from hierarchical_agent import logging_utils as h_log
+try:
+    from hierarchical_agent import AgentContext, HierarchicalOrchestrator
+    from hierarchical_agent import logging_utils as h_log
+
+    _HAS_HIERARCHICAL_AGENT = True
+except ImportError:  # optional demo not included in clean clone / wheel
+    AgentContext = None  # type: ignore[assignment]
+    HierarchicalOrchestrator = None  # type: ignore[assignment]
+    h_log = None  # type: ignore[assignment]
+    _HAS_HIERARCHICAL_AGENT = False
 from openeval import logging_utils as oe_log
 from openeval.dashboard import create_app
 from openeval.runner import run_eval_cli_helper
@@ -154,12 +162,16 @@ class TestTraceLogging(unittest.TestCase):
 
                 # Dashboard /api/logs returns filtered events
                 client = TestClient(create_app(runs_dir=runs_dir))
-                resp = client.get(f"/api/logs?source=openeval&run_id={summary.run_id}&event=case_completed")
+                resp = client.get(f"/api/logs?source=openeval&run_id={summary.run_id}&event=case_completed&limit=500")
                 self.assertEqual(resp.status_code, 200)
                 self.assertEqual(len(resp.json()), len(results))
             finally:
                 oe_log.configure_logging(log_dir=Path("logs"))
 
+    @unittest.skipUnless(
+        _HAS_HIERARCHICAL_AGENT,
+        "optional hierarchical_agent demo is not included in this repository",
+    )
     def test_hierarchical_agent_logs_every_trace_and_tool_call(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             log_dir = Path(tmp) / "logs"
