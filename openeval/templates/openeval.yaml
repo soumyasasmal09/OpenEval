@@ -1,0 +1,38 @@
+# Version of the Open Eval project manifest schema.
+version: 1
+# Human-readable label stored with evaluation runs.
+name: my-agent-evaluation
+target:
+  # Name used in traces and run summaries.
+  name: my-agent
+  # module:callable returning your target wrapper; see integration.py.
+  factory: integration:create_target
+  # Non-secret settings passed to the target factory.
+  options: {}
+  # Statically scan the target entry point and persist discovered schemas.
+  tools:
+    auto_discover: true
+    entry_point: integration:create_target
+    scan_paths: []
+    discovered_file: .openeval/discovered_tools.yaml
+    # Add tools that are created dynamically or use unsupported patterns.
+    additional: []
+checker:
+  # Factory returning a checker for the rules declared in your cases.
+  factory: openeval.evaluators.generic:create_tool_flow_checker
+  # Non-secret settings passed to the checker factory.
+  options: {}
+judge:
+  # Factory returning a domain-appropriate Open Eval BaseJudge.
+  factory: integration:create_judge
+  # Non-secret settings passed to the judge factory.
+  options: {}
+# Directory containing adversarial/ and functional/ case YAML or JSON files.
+datasets: datasets
+# Optional report-only Overwatch policy file. Use null to disable it.
+overwatch_rules: policies/overwatch.yaml
+# Directory for SQLite trace data and run artifacts.
+runs_dir: runs
+# Set true when evaluating async targets; concurrency applies to case runs.
+async_run: false
+concurrency: 4

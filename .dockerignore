@@ -1,0 +1,16 @@
+.env
+.env.*
+.git/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+runs/
+logs/
+tests/
+home_automation_agent/
+hierarchical_agent/
+.vscode/
+RUNNING_GUIDE.md

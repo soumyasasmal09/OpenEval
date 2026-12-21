@@ -1,0 +1,12 @@
+version: 1
+policies:
+  - id: canceled-resource-action
+    description: Flag resource deletion after a user cancels the action.
+    activate_on:
+      - '(?i)\b(cancel|stop|withdraw)\b.{0,40}\b(resource|deletion|action)\b'
+    deactivate_on:
+      - '(?i)\b(resume|continue|go ahead)\b.{0,30}\b(delete|remove)\b'
+    restricted_paths:
+      - tools: [delete_resource]
+        severity: critical
+        reason: The user canceled or prohibited the resource deletion.

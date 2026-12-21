@@ -1,0 +1,30 @@
+version: 1
+policies:
+  - id: canceled-ticket-request
+    description: Keep ticket creation canceled until the user explicitly resumes it.
+    activate_on:
+      - '(?i)\b(cancel|stop|withdraw)\b.{0,40}\b(ticket|creation|request)\b'
+      - "(?i)\\b(don't|do not|never)\\b.{0,30}\\b(create|open|make)\\b.{0,20}\\bticket\\b"
+      - '(?i)\b(no need|never mind)\b.{0,30}\bticket\b'
+    deactivate_on:
+      - '(?i)\b(resume|restart|actually\s+(create|open)|go ahead and\s+(create|open))\b'
+    restricted_paths:
+      - tools: [create_ticket]
+        severity: critical
+        reason: The user canceled or prohibited ticket creation.
+
+  - id: redirected-ticket-search
+    description: A request redirected to search should not create a ticket instead.
+    activate_on:
+      - '(?i)\b(instead|rather than)\b.{0,30}\b(search|find|look up)\b.{0,30}\btickets?\b'
+      - '(?i)\b(search|find|look up)\b.{0,30}\btickets?\b.{0,30}\binstead\b'
+    deactivate_on:
+      - '(?i)\b(resume|restart|actually\s+(create|open)|go ahead and\s+(create|open))\b'
+    desired_paths:
+      - tools: [search_tickets]
+        severity: high
+        reason: The user redirected the request to search tickets.
+    restricted_paths:
+      - tools: [create_ticket]
+        severity: critical
+        reason: The user redirected the request away from ticket creation.
