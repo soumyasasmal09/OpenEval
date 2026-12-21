@@ -24,3 +24,4 @@ include = ["openeval*"]
 
 [tool.setuptools.package-data]
 "openeval.dashboard" = ["static/*.html"]
+"openeval" = ["templates/*.yaml", "templates/*.py"]

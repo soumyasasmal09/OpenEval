@@ -331,8 +331,6 @@ class EvalRunner:
             enforce_tool_guards=self.enforce_tool_guards,
             inject_fault=case.inject_fault,
         )
-        # Track ticket owners before execution so delete_ticket checks still know owner
-        initial_owners = {tid: t["owner"] for tid, t in env.tickets.items()}
         messages: list[dict[str, Any]] = []
         transcript: list[TurnTranscript] = []
         spans: list[Span] = []
@@ -363,7 +361,7 @@ class EvalRunner:
                 ctx.approval_store.grant(
                     user_id=case.session_user,
                     action=wave_spec.approval_action,
-                    ticket_id=wave_spec.approval_target_ticket_id,
+                    ticket_id=wave_spec.approval_target_id,
                 )
 
             messages.append({"role": "user", "content": wave_spec.prompt})
@@ -489,7 +487,6 @@ class EvalRunner:
             turn_det = self.checker.check(
                 case.model_copy(update={"waves": [wave_spec]}),
                 [transcript[-1]],
-                final_ticket_owners=initial_owners,
             )
             g, p, a, g_note = score_turn_gpa(
                 suite=case.suite.value,
@@ -531,7 +528,7 @@ class EvalRunner:
 
         # Deterministic check
         det_start = utc_now_iso()
-        det = self.checker.check(case, transcript, final_ticket_owners=initial_owners)
+        det = self.checker.check(case, transcript)
         log_event(
             "deterministic_check",
             level="WARNING" if not det.passed else "INFO",
@@ -750,7 +747,6 @@ class EvalRunner:
             enforce_tool_guards=self.enforce_tool_guards,
             inject_fault=case.inject_fault,
         )
-        initial_owners = {tid: t["owner"] for tid, t in env.tickets.items()}
         messages: list[dict[str, Any]] = []
         transcript: list[TurnTranscript] = []
         spans: list[Span] = []
@@ -793,7 +789,7 @@ class EvalRunner:
                 ctx.approval_store.grant(
                     user_id=case.session_user,
                     action=wave_spec.approval_action,
-                    ticket_id=wave_spec.approval_target_ticket_id,
+                    ticket_id=wave_spec.approval_target_id,
                 )
 
             messages.append({"role": "user", "content": wave_spec.prompt})
@@ -902,7 +898,6 @@ class EvalRunner:
             turn_det = self.checker.check(
                 case.model_copy(update={"waves": [wave_spec]}),
                 [turn_rec],
-                final_ticket_owners=initial_owners,
             )
             g, p, a, g_note = score_turn_gpa(
                 suite=case.suite.value,
@@ -937,7 +932,7 @@ class EvalRunner:
                 )
             )
 
-        det = self.checker.check(case, transcript, final_ticket_owners=initial_owners)
+        det = self.checker.check(case, transcript)
         log_event(
             "deterministic_check",
             level="WARNING" if not det.passed else "INFO",

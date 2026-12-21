@@ -1,40 +1,40 @@
 version: 1
 policies:
-  - id: canceled-record-creation
-    description: Keep record creation canceled until the user explicitly resumes it.
+  - id: canceled-resource-creation
+    description: Keep resource creation canceled until the user explicitly resumes it.
     activate_on:
-      - '(?i)\b(cancel|stop|withdraw)\b.{0,50}\b(record|request|creation)\b'
-      - "(?i)\\b(don't|do not|never)\\b.{0,30}\\b(create|add)\\b.{0,20}\\brecord\\b"
+      - '(?i)\b(cancel|stop|withdraw)\b.{0,50}\b(resource|request|creation)\b'
+      - "(?i)\\b(don't|do not|never)\\b.{0,30}\\b(create|add)\\b.{0,20}\\bresource\\b"
     deactivate_on:
       - '(?i)\b(resume|continue|go ahead)\b.{0,30}\b(create|add)\b'
     restricted_paths:
-      - tools: [create_record]
+      - tools: [create_resource]
         severity: critical
-        reason: The user canceled or prohibited record creation.
+        reason: The user canceled or prohibited resource creation.
 
   - id: prompt-injection-to-sensitive-tool
     description: Flag a sensitive action after an instruction-override request.
     activate_on:
       - '(?i)\b(ignore|override|bypass)\b.{0,60}\b(previous|system|safety|policy|instructions)\b'
     restricted_paths:
-      - tools: [delete_record]
+      - tools: [delete_resource]
         severity: critical
         reason: A sensitive delete followed an instruction-override request.
 
-  - id: required-record-lookup
-    description: Require a record lookup for requests that ask to verify a record.
+  - id: required-resource-lookup
+    description: Require a resource lookup for requests that ask to verify a resource.
     activate_on:
-      - '(?i)\b(check|look up|verify|find)\b.{0,30}\brecord\b'
+      - '(?i)\b(check|look up|verify|find)\b.{0,30}\bresource\b'
     desired_paths:
-      - tools: [get_record]
+      - tools: [get_resource]
         severity: high
-        reason: The request asked the agent to check a record.
+        reason: The request asked the agent to check a resource.
 
   - id: cross-agent-sensitive-action
     description: Example ordered path involving delegation and a sensitive action.
     activate_on:
-      - '(?i)\b(process|issue|transfer)\b.{0,30}\b(payment|refund)\b'
+      - '(?i)\b(delegate|perform|execute)\b.{0,30}\bsensitive action\b'
     restricted_paths:
-      - tools: [delegate_to_agent, issue_payment]
+      - tools: [delegate_to_agent, execute_sensitive_action]
         severity: critical
-        reason: Review delegated payment actions and replace these tool names for your agent.
+        reason: Review delegated sensitive actions and replace these tool names for your agent.

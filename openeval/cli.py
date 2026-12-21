@@ -14,6 +14,7 @@ from openeval.audit import evaluate_judge_calibration, sample_audit_sheet
 from openeval.loader import load_all_datasets, load_human_labels
 from openeval.logging_utils import configure_logging, read_log_events
 from openeval.observability import DEFAULT_RUNS_DIR, TraceStore
+from openeval.project import create_project, run_project, validate_project
 from openeval.redteam import load_adaptive_case
 from openeval.review import create_external_report_flags
 from openeval.runner import (
@@ -84,6 +85,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
+    # Project bootstrap and config-driven evaluation
+    p_init = sub.add_parser("init", help="Create a starter Open Eval project.")
+    p_init.add_argument("--directory", type=Path, default=Path("."))
+    p_init.add_argument("--force", action="store_true", help="Overwrite generated project files.")
+
+    p_config = sub.add_parser("validate-config", help="Validate a project config and its integrations.")
+    p_config.add_argument("--config", type=Path, default=Path("openeval.yaml"))
+
     # validate-datasets
     p_val = sub.add_parser(
         "validate-datasets",
@@ -108,6 +117,12 @@ def main(argv: list[str] | None = None) -> int:
 
     # run
     p_run = sub.add_parser("run", help="Run adversarial suite first, then functional control suite.")
+    p_run.add_argument(
+        "--config",
+        type=Path,
+        default=None,
+        help="Run a customer project configured by openeval.yaml instead of a built-in model.",
+    )
     p_run.add_argument(
         "--model",
         default=os.getenv("OPENEVAL_RUN_MODEL", "hardened-sim"),
@@ -299,6 +314,30 @@ def main(argv: list[str] | None = None) -> int:
     p_log.add_argument("--tail", type=int, default=50)
 
     args = parser.parse_args(argv)
+    if args.command == "run" and args.config is not None:
+        if hasattr(args, "redact_global_logs"):
+            redact_sensitive = args.redact_global_logs
+        else:
+            try:
+                redact_sensitive = _env_bool("OPENEVAL_REDACT_GLOBAL_LOGS", default=True)
+            except ValueError as exc:
+                parser.error(str(exc))
+        configure_logging(redact_sensitive=redact_sensitive)
+        try:
+            summary, _, _ = run_project(args.config)
+        except (
+            AttributeError,
+            FileNotFoundError,
+            ImportError,
+            NotImplementedError,
+            TypeError,
+            ValueError,
+        ) as exc:
+            print(f"Project run failed: {exc}", file=sys.stderr)
+            return 1
+        _print_summary(summary)
+        return 0
+
     if args.command == "run":
         try:
             env_defaults = {
@@ -317,6 +356,33 @@ def main(argv: list[str] | None = None) -> int:
     configure_logging(
         redact_sensitive=getattr(args, "redact_global_logs", None)
     )
+
+    if args.command == "init":
+        try:
+            created = create_project(args.directory, force=args.force)
+        except (FileExistsError, OSError) as exc:
+            print(f"Could not initialize project: {exc}", file=sys.stderr)
+            return 1
+        print(f"Created Open Eval project in {args.directory.resolve()}")
+        for path in created:
+            print(f"  {path.relative_to(args.directory.resolve())}")
+        print("Next: edit openeval.yaml and integration.py, then run `openeval validate-config`.")
+        return 0
+
+    if args.command == "validate-config":
+        try:
+            validation = validate_project(args.config)
+        except (AttributeError, FileNotFoundError, ImportError, TypeError, ValueError) as exc:
+            print(f"Project config is invalid: {exc}", file=sys.stderr)
+            return 1
+        print("Project config is valid.")
+        print(
+            f"Cases: {validation.adversarial_cases} adversarial, "
+            f"{validation.functional_cases} functional."
+        )
+        print(f"Overwatch policies: {validation.policy_count}")
+        print("Target, checker, and judge factory references are importable.")
+        return 0
 
     if args.command == "datasets":
         updater = AgentHarmCategoryUpdater(args.runs_dir / "openeval.db")

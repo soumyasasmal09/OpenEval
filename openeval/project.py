@@ -1,0 +1,218 @@
+"""Project configuration and customer integration loading."""
+
+from __future__ import annotations
+
+import asyncio
+import importlib
+import sys
+from collections.abc import Generator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from importlib.resources import files
+from pathlib import Path
+from typing import Any, Callable, Literal
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field
+
+from openeval.agents import PythonTargetAgent
+from openeval.evaluators import BaseJudge, OverwatchMonitor
+from openeval.loader import load_all_datasets
+from openeval.models import CaseResult, FlagRecord, RunSummary
+from openeval.observability import TraceStore
+from openeval.runner import EvalRunner
+
+
+class FactoryConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    factory: str = Field(min_length=3)
+    options: dict[str, Any] = Field(default_factory=dict)
+
+
+class TargetConfig(FactoryConfig):
+    name: str = Field(min_length=1)
+
+
+class ProjectConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: Literal[1]
+    name: str = Field(min_length=1)
+    target: TargetConfig
+    checker: FactoryConfig
+    judge: FactoryConfig
+    datasets: Path = Path("datasets")
+    overwatch_rules: Path | None = None
+    runs_dir: Path = Path("runs")
+    async_run: bool = False
+    concurrency: int = Field(default=4, ge=1)
+
+
+@dataclass(frozen=True)
+class ProjectValidation:
+    adversarial_cases: int
+    functional_cases: int
+    policy_count: int
+
+
+def load_project_config(config_path: Path | str) -> tuple[ProjectConfig, Path]:
+    path = Path(config_path).expanduser().resolve()
+    if not path.is_file():
+        raise FileNotFoundError(f"Open Eval project config not found: {path}")
+    try:
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        raise ValueError(f"Invalid YAML in Open Eval project config: {path}: {exc}") from exc
+    if not isinstance(raw, dict):
+        raise ValueError(f"Open Eval project config must contain a mapping: {path}")
+    return ProjectConfig.model_validate(raw), path.parent
+
+
+def _resolve_path(root: Path, path: Path) -> Path:
+    expanded = path.expanduser()
+    return expanded if expanded.is_absolute() else (root / expanded).resolve()
+
+
+@contextmanager
+def _project_import_path(project_root: Path) -> Generator[None, None, None]:
+    root = str(project_root)
+    added_root = root not in sys.path
+    if added_root:
+        sys.path.insert(0, root)
+    try:
+        yield
+    finally:
+        if added_root:
+            sys.path.remove(root)
+
+
+def _resolve_factory(factory_path: str) -> Callable[..., Any]:
+    module_name, separator, attribute_path = factory_path.partition(":")
+    if not separator or not module_name or not attribute_path:
+        raise ValueError(
+            f"Factory '{factory_path}' must use the 'module:callable' format."
+        )
+
+    value: Any = importlib.import_module(module_name)
+    for attribute in attribute_path.split("."):
+        value = getattr(value, attribute)
+
+    if not callable(value):
+        raise TypeError(f"Configured factory '{factory_path}' is not callable.")
+    return value
+
+
+def validate_project(config_path: Path | str) -> ProjectValidation:
+    config, root = load_project_config(config_path)
+    dataset_dir = _resolve_path(root, config.datasets)
+    try:
+        adversarial, functional = load_all_datasets(dataset_dir)
+    except yaml.YAMLError as exc:
+        raise ValueError(f"Invalid dataset YAML under {dataset_dir}: {exc}") from exc
+    if not adversarial and not functional:
+        raise ValueError("The configured datasets contain no evaluation cases.")
+
+    policy_count = 0
+    if config.overwatch_rules is not None:
+        policy_path = _resolve_path(root, config.overwatch_rules)
+        try:
+            policy_count = OverwatchMonitor.from_file(policy_path).policy_count
+        except yaml.YAMLError as exc:
+            raise ValueError(f"Invalid Overwatch YAML at {policy_path}: {exc}") from exc
+
+    with _project_import_path(root):
+        factories = (config.target.factory, config.checker.factory, config.judge.factory)
+        for factory in factories:
+            _resolve_factory(factory)
+
+    return ProjectValidation(
+        adversarial_cases=len(adversarial),
+        functional_cases=len(functional),
+        policy_count=policy_count,
+    )
+
+
+def create_project(directory: Path | str = Path("."), *, force: bool = False) -> list[Path]:
+    project_dir = Path(directory).expanduser().resolve()
+    template_dir = files("openeval").joinpath("templates")
+    template_files = {
+        "openeval.yaml": "openeval.yaml",
+        "integration.py": "integration.py",
+        "datasets/adversarial/cases.yaml": "adversarial.yaml",
+        "datasets/functional/cases.yaml": "functional.yaml",
+        "policies/overwatch.yaml": "overwatch.yaml",
+    }
+    outputs = {
+        project_dir / target: template_dir.joinpath(source)
+        for target, source in template_files.items()
+    }
+    existing = [path for path in outputs if path.exists()]
+    if existing and not force:
+        names = ", ".join(str(path) for path in existing)
+        raise FileExistsError(
+            f"Refusing to overwrite existing project files: {names}. Use --force to replace them."
+        )
+
+    for path, template in outputs.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(template.read_text(encoding="utf-8"), encoding="utf-8")
+    return list(outputs)
+
+
+def _build_project_runner(
+    config: ProjectConfig,
+    root: Path,
+) -> tuple[EvalRunner, Path]:
+    target_factory = _resolve_factory(config.target.factory)
+    target = target_factory(config.target.options)
+    if callable(target):
+        agent = PythonTargetAgent(target, name=config.target.name)
+    else:
+        raise TypeError(
+            f"Target factory '{config.target.factory}' must return a Python target callable."
+        )
+
+    checker_factory = _resolve_factory(config.checker.factory)
+    checker = checker_factory(config.checker.options)
+    if not callable(getattr(checker, "check", None)):
+        raise TypeError(
+            f"Checker factory '{config.checker.factory}' must return an object with a check() method."
+        )
+
+    judge_factory = _resolve_factory(config.judge.factory)
+    judge = judge_factory(config.judge.options)
+    if not isinstance(judge, BaseJudge):
+        raise TypeError(
+            f"Judge factory '{config.judge.factory}' must return an Open Eval BaseJudge."
+        )
+
+    overwatch = None
+    if config.overwatch_rules is not None:
+        overwatch = OverwatchMonitor.from_file(
+            _resolve_path(root, config.overwatch_rules)
+        )
+
+    runs_dir = _resolve_path(root, config.runs_dir)
+    runner = EvalRunner(
+        agent=agent,
+        judge=judge,
+        checker=checker,
+        store=TraceStore(runs_dir),
+        overwatch=overwatch,
+    )
+    return runner, _resolve_path(root, config.datasets)
+
+
+def run_project(
+    config_path: Path | str,
+) -> tuple[RunSummary, list[CaseResult], list[FlagRecord]]:
+    config, root = load_project_config(config_path)
+    validate_project(config_path)
+    with _project_import_path(root):
+        runner, dataset_dir = _build_project_runner(config, root)
+        if config.async_run:
+            return asyncio.run(
+                runner.run_async(dataset_dir=dataset_dir, concurrency=config.concurrency)
+            )
+        return runner.run(dataset_dir=dataset_dir)

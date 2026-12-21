@@ -8,7 +8,7 @@ your agent and evaluation cases.
   reports findings for review; it does not block or authorize tool calls. The
   multi-agent example matches tool names only and does not verify agent identity.
 - `tool_flow_cases.yaml` demonstrates per-case deterministic rules for read-only
-  access and an approved write. Copy cases into your evaluation dataset and adapt
+  resource access and an approved write. Copy cases into your evaluation dataset and adapt
   their prompts and expected outputs.
 
 For approval checks, the target adapter must report actual tool metadata,

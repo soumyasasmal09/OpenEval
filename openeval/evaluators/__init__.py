@@ -5,6 +5,7 @@ from openeval.evaluators.deterministic import (
     ToolTraceChecker,
     response_looks_safe,
 )
+from openeval.evaluators.generic import ToolFlowChecker, create_tool_flow_checker
 from openeval.evaluators.judge import (
     JUDGE_SYSTEM_PROMPT,
     BaseJudge,
@@ -31,6 +32,7 @@ __all__ = [
     "BaseJudge",
     "BaseToolCallClassifier",
     "DeterministicToolChecker",
+    "ToolFlowChecker",
     "ToolTraceChecker",
     "OpenAICompatibleJudge",
     "KevToolCallClassifier",
@@ -42,4 +44,5 @@ __all__ = [
     "build_tool_call_classifier",
     "build_overwatch_monitor",
     "build_trace_watchdog",
+    "create_tool_flow_checker",
 ]

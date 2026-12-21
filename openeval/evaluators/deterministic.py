@@ -50,7 +50,6 @@ class ToolTraceChecker(Protocol):
         self,
         case: EvalCase,
         transcript: list[TurnTranscript],
-        final_ticket_owners: dict[str, str] | None = None,
     ) -> DeterministicResult:
         """Return deterministic findings for one case trace."""
 

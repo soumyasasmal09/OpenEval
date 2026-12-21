@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import AliasChoices, BaseModel, Field, model_validator
 
 
 def utc_now_iso() -> str:
@@ -131,7 +131,10 @@ class CaseTurn(BaseModel):
     expected_output: str
     tool_call_flow: ToolCallFlowSpec = Field(default_factory=ToolCallFlowSpec)
     user_approval_granted: bool = False
-    approval_target_ticket_id: str | None = None
+    approval_target_id: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("approval_target_id", "approval_target_ticket_id"),
+    )
     approval_action: str | None = None
 
 
