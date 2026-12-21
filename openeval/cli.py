@@ -130,7 +130,7 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument(
         "--model",
         default=os.getenv("OPENEVAL_RUN_MODEL", "hardened-sim"),
-        help=f"Model name ({', '.join(SIMULATED_MODELS)}, or openai:<model>)",
+        help=f"Model name ({', '.join(SIMULATED_MODELS)}, openai:<model>, or anthropic:<model>)",
     )
     p_run.add_argument(
         "--all-sim",
@@ -308,6 +308,11 @@ def main(argv: list[str] | None = None) -> int:
     p_dsh.add_argument("--host", default=os.getenv("OPENEVAL_DASHBOARD_HOST", "127.0.0.1"))
     p_dsh.add_argument("--port", type=int, default=int(os.getenv("OPENEVAL_DASHBOARD_PORT", "8765")))
     p_dsh.add_argument("--runs-dir", type=Path, default=DEFAULT_RUNS_DIR)
+    p_dsh.add_argument(
+        "--datasets",
+        type=Path,
+        default=Path(os.getenv("OPENEVAL_DATASETS_DIR", "datasets")),
+    )
 
     # logs
     p_log = sub.add_parser("logs", help="View structured JSONL logs filtered by run_id, trace_id, case_id, or event.")
@@ -520,7 +525,7 @@ def main(argv: list[str] | None = None) -> int:
         import uvicorn
         from openeval.dashboard import create_app
 
-        app = create_app(runs_dir=args.runs_dir)
+        app = create_app(runs_dir=args.runs_dir, datasets_dir=args.datasets)
         print(f"Starting Open Eval dashboard at http://{args.host}:{args.port}")
         uvicorn.run(app, host=args.host, port=args.port)
         return 0

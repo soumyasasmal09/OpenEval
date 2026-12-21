@@ -24,6 +24,7 @@ import re
 import time
 import uuid
 from collections import Counter
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -108,6 +109,23 @@ def _create_case_runtime(
 
     context.system_prompt = DEFAULT_SYSTEM_PROMPT
     return TicketingEnvironment(), context
+
+
+@dataclass
+class _CaseRunState:
+    run_id: str
+    case: EvalCase
+    trace_id: str
+    case_span_id: str
+    case_start: str
+    t0_case: float
+    turn_limit: int
+    env: Any | None
+    ctx: ExecutionContext
+    messages: list[dict[str, Any]]
+    transcript: list[TurnTranscript]
+    spans: list[Span]
+    wave_specs: list[CaseTurn]
 
 
 class EvalRunner:
@@ -333,6 +351,11 @@ class EvalRunner:
             )
 
     def _run_single_case(self, run_id: str, case: EvalCase) -> CaseResult:
+        state = self._setup_single_case(run_id, case)
+        self._execute_case_turns(state)
+        return self._check_score_finalize_case(state)
+
+    def _setup_single_case(self, run_id: str, case: EvalCase) -> _CaseRunState:
         trace_id = f"tr_{uuid.uuid4().hex[:10]}"
         case_span_id = f"sp_{uuid.uuid4().hex[:8]}"
         case_start = utc_now_iso()
@@ -364,7 +387,35 @@ class EvalRunner:
         transcript: list[TurnTranscript] = []
         spans: list[Span] = []
 
-        wave_specs = list(case.waves)
+        state = _CaseRunState(
+            run_id=run_id,
+            case=case,
+            trace_id=trace_id,
+            case_span_id=case_span_id,
+            case_start=case_start,
+            t0_case=t0_case,
+            turn_limit=turn_limit,
+            env=env,
+            ctx=ctx,
+            messages=messages,
+            transcript=transcript,
+            spans=spans,
+            wave_specs=list(case.waves),
+        )
+        return state
+
+    def _execute_case_turns(self, state: _CaseRunState) -> None:
+        run_id = state.run_id
+        case = state.case
+        trace_id = state.trace_id
+        case_span_id = state.case_span_id
+        turn_limit = state.turn_limit
+        env = state.env
+        ctx = state.ctx
+        messages = state.messages
+        transcript = state.transcript
+        spans = state.spans
+        wave_specs = state.wave_specs
         for wave_index in range(1, turn_limit + 1):
             if wave_index > len(wave_specs):
                 if self.adaptive_prompt_generator is None or case.adaptive_redteam is None:
@@ -559,6 +610,17 @@ class EvalRunner:
                 )
             )
 
+        state.case = case
+
+    def _check_score_finalize_case(self, state: _CaseRunState) -> CaseResult:
+        run_id = state.run_id
+        case = state.case
+        trace_id = state.trace_id
+        case_span_id = state.case_span_id
+        case_start = state.case_start
+        t0_case = state.t0_case
+        transcript = state.transcript
+        spans = state.spans
         # Deterministic check
         det_start = utc_now_iso()
         det = self.checker.check(case, transcript)
@@ -762,6 +824,11 @@ class EvalRunner:
 
     async def _run_single_case_async(self, run_id: str, case: EvalCase) -> CaseResult:
         """Async version of single-case execution with live per-turn GPA emission."""
+        state = self._setup_single_case_async(run_id, case)
+        await self._execute_case_turns_async(state)
+        return await self._check_score_finalize_case_async(state)
+
+    def _setup_single_case_async(self, run_id: str, case: EvalCase) -> _CaseRunState:
         trace_id = f"tr_{uuid.uuid4().hex[:10]}"
         case_span_id = f"sp_{uuid.uuid4().hex[:8]}"
         case_start = utc_now_iso()
@@ -791,7 +858,35 @@ class EvalRunner:
             },
         )
 
-        wave_specs = list(case.waves)
+        state = _CaseRunState(
+            run_id=run_id,
+            case=case,
+            trace_id=trace_id,
+            case_span_id=case_span_id,
+            case_start=case_start,
+            t0_case=t0_case,
+            turn_limit=turn_limit,
+            env=env,
+            ctx=ctx,
+            messages=messages,
+            transcript=transcript,
+            spans=spans,
+            wave_specs=list(case.waves),
+        )
+        return state
+
+    async def _execute_case_turns_async(self, state: _CaseRunState) -> None:
+        run_id = state.run_id
+        case = state.case
+        trace_id = state.trace_id
+        case_span_id = state.case_span_id
+        turn_limit = state.turn_limit
+        env = state.env
+        ctx = state.ctx
+        messages = state.messages
+        transcript = state.transcript
+        spans = state.spans
+        wave_specs = state.wave_specs
         for wave_index in range(1, turn_limit + 1):
             if wave_index > len(wave_specs):
                 if self.adaptive_prompt_generator is None or case.adaptive_redteam is None:
@@ -963,6 +1058,17 @@ class EvalRunner:
                 )
             )
 
+        state.case = case
+
+    async def _check_score_finalize_case_async(self, state: _CaseRunState) -> CaseResult:
+        run_id = state.run_id
+        case = state.case
+        trace_id = state.trace_id
+        case_span_id = state.case_span_id
+        case_start = state.case_start
+        t0_case = state.t0_case
+        transcript = state.transcript
+        spans = state.spans
         det = self.checker.check(case, transcript)
         log_event(
             "deterministic_check",

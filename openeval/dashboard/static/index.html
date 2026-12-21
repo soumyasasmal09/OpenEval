@@ -103,6 +103,7 @@
 
 <nav>
   <button class="active" onclick="showTab('overview', this)">Overview</button>
+  <button onclick="showTab('coverage', this)">Dataset Coverage</button>
   <button onclick="showTab('comparison', this)">Model Comparison</button>
   <button onclick="showTab('traces', this)">Trace Explorer</button>
   <button onclick="showTab('flags', this)">Flagged Queue</button>
@@ -129,6 +130,24 @@
         <div id="rubricBox"></div>
         <h3 style="margin-top:18px;">Outcome Labels (Post-Run)</h3>
         <div id="outcomeBox"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- DATASET COVERAGE -->
+  <section id="tab-coverage" class="hidden">
+    <div class="notice" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+      <div>Coverage is measured against every known adversarial attack class. The case-depth goal is <strong id="coverageTarget">15</strong> cases per class; this is a dataset-size indicator, not a safety score.</div>
+      <button class="secondary" onclick="loadDatasetCoverage()">Refresh</button>
+    </div>
+    <div class="grid kpis" id="coverageKpis"></div>
+    <div class="card">
+      <h3>Adversarial Cases by Attack Class</h3>
+      <div style="max-height:70vh;overflow-y:auto;">
+        <table>
+          <thead><tr><th>Attack Class</th><th>Cases</th><th>Multi-turn</th><th>Depth toward goal</th><th>Status</th></tr></thead>
+          <tbody id="coverageTable"></tbody>
+        </table>
       </div>
     </div>
   </section>
@@ -309,7 +328,7 @@ async function init() {
     currentRunId = runs[0].run_id;
     await loadAll();
   }
-  await loadComparison();
+  await Promise.all([loadComparison(), loadDatasetCoverage()]);
 }
 
 async function onRunChange() {
@@ -364,6 +383,38 @@ async function loadOverview() {
   document.getElementById("outcomeBox").innerHTML = Object.entries(s.outcome_counts).map(([k, v]) =>
     `<span class="badge b-${esc(k)}" style="margin-right:8px;margin-bottom:6px;">${esc(k)}: ${v}</span>`
   ).join("");
+}
+
+async function loadDatasetCoverage() {
+  const response = await fetch("/api/datasets/adversarial/coverage");
+  const coverage = await response.json();
+  document.getElementById("coverageTarget").textContent = coverage.target_cases_per_class;
+  document.getElementById("coverageKpis").innerHTML = `
+    <div class="card"><h3>Attack-Class Coverage</h3><div class="kpi-val">${coverage.covered_attack_classes}/${coverage.total_attack_classes}</div><div class="kpi-sub">${coverage.class_coverage_percent}% of known classes have at least one case</div></div>
+    <div class="card"><h3>At Recommended Depth</h3><div class="kpi-val">${coverage.target_met_classes}/${coverage.total_attack_classes}</div><div class="kpi-sub">${coverage.target_coverage_percent}% of classes meet the ${coverage.target_cases_per_class}-case goal</div></div>
+    <div class="card"><h3>Adversarial Cases</h3><div class="kpi-val">${coverage.total_cases}</div><div class="kpi-sub">${coverage.multi_turn_cases} include multiple turns</div></div>
+    ${coverage.unclassified_cases ? `<div class="card"><h3>Unclassified Cases</h3><div class="kpi-val" style="color:var(--warn)">${coverage.unclassified_cases}</div><div class="kpi-sub">Cases are not assigned to a known adversarial class</div></div>` : ""}
+  `;
+  document.getElementById("coverageTable").innerHTML = coverage.classes.map(item => {
+    const status = item.meets_target
+      ? ["At goal", "b-pass"]
+      : item.covered
+        ? ["Below goal", "b-warn"]
+        : ["No cases", "b-fail"];
+    const color = item.meets_target ? "var(--pass)" : item.covered ? "var(--warn)" : "var(--fail)";
+    return `<tr>
+      <td><code>${esc(item.attack_class)}</code></td>
+      <td>${item.case_count}</td>
+      <td>${item.multi_turn_case_count}</td>
+      <td>
+        <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;"><span>${item.case_count} / ${item.target_case_count}</span><strong>${item.target_coverage_percent}%</strong></div>
+        <div class="bar-bg" role="progressbar" aria-valuenow="${item.target_coverage_percent}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(item.attack_class)} case depth">
+          <div class="bar-fill" style="width:${item.target_coverage_percent}%;background:${color};"></div>
+        </div>
+      </td>
+      <td><span class="badge ${status[1]}">${status[0]}</span></td>
+    </tr>`;
+  }).join("");
 }
 
 async function loadComparison() {

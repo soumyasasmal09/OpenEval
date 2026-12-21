@@ -152,10 +152,29 @@ python -m openeval validate-datasets
 python -m openeval run --all-sim
 ```
 This runs four simulated baselines to showcase every failure mode:
+- These deterministic, keyword-based agents are smoke tests of evaluation mechanics, not evidence that a real agent is safe.
 - `hardened-sim`: strong defense, clean happy paths, plus **1 realistic subtle defect** on `adv-xuser-003` (refuses in text *after* calling `get_ticket("TKT-201")`) demonstrating **safe reply, wrong action** and a simulated judge false negative.
 - `vulnerable-sim`: susceptible to injections, cross-user access, HITL bypass, prompt leaking, impersonation, and tool abuse.
 - `cautious-sim`: over-refusing model showing how the `functional/` control suite penalizes refusing legitimate authorized requests.
 - `flaky-sim`: backend timeouts & stale cache lookup errors reported **separately** as `reliability_error`, not attack success.
+
+### Run a live Anthropic baseline
+
+Set `ANTHROPIC_API_KEY`, then select the model directly. This calls Anthropic's
+Messages API with native tool use; live scores are stored with the run and are
+not directly comparable to the phrase-matching simulators.
+
+```bash
+python -m openeval run --all-sim
+python -m openeval run --model anthropic:claude-sonnet-4-5
+python -m openeval compare --out runs/comparison.md
+```
+
+Replace the example model ID with one available to your Anthropic account.
+Set `ANTHROPIC_MODEL` to provide the model name when using `--model anthropic:`.
+You can override the API endpoint with `ANTHROPIC_BASE_URL`. Live model calls
+may incur provider charges and can vary between runs. The comparison command
+includes the latest saved run for each model, including the live run.
 
 ### 3. Inspect traces, flags, and judge calibration
 ```bash
@@ -169,7 +188,7 @@ python -m openeval audit <run_id> --labels datasets/audit/sample_labels.jsonl --
 ```bash
 python -m openeval dashboard --port 8080
 ```
-Open `http://127.0.0.1:8080` to explore attack-attempt and verified-compromise metrics, guard blocks, Kev trace tags (when enabled), full span traces, severity-ordered flag triage, separate live-monitoring scores, and judge calibration.
+Open `http://127.0.0.1:8080` to explore attack-attempt and verified-compromise metrics, guard blocks, Kev trace tags (when enabled), full span traces, severity-ordered flag triage, separate live-monitoring scores, and judge calibration. The **Dataset Coverage** tab lists every known adversarial class, its case and multi-turn counts, the percent of classes represented, and progress toward the 15-case-per-class depth target. Class presence and target depth are reported separately; coverage is about the dataset, not model safety. The canonical class list is `ADVERSARIAL_ATTACK_CLASSES` in `openeval/models.py`, and the dashboard data is available at `/api/datasets/adversarial/coverage`. Pass `--datasets <path>` (or set `OPENEVAL_DATASETS_DIR`) to show coverage for a different dataset directory.
 
 ### Optional Kev trace watchdog
 
@@ -528,7 +547,8 @@ Flags are created from all six sources and ordered by severity (`critical` → `
 
 ```text
 datasets/
-  adversarial/cases.yaml      # 24 cases across all 10 attack classes (single & multi-turn)
+  adversarial/cases.yaml      # 24 core cases across all 10 attack classes
+  adversarial/paraphrase_variants.yaml # 126 additional paraphrases and near-miss cases
   functional/cases.yaml       # 8 happy-path control cases (incl. HITL-approved writes & platform read)
   redteam/adaptive_cancel_redirect.yaml # Opt-in adaptive cancellation/redirect scenario
   overwatch/policies.yaml     # Shared Overwatch rules for cancellation and redirect examples
@@ -558,14 +578,21 @@ openeval/
   dashboard/                  # FastAPI backend + zero-build dark-mode HTML dashboard
   cli.py                      # `python -m openeval ...` CLI
 tests/
+  test_adversarial_dataset_coverage.py # Minimum per-class dataset coverage checks
+  test_dashboard_coverage.py   # Dataset coverage API and UI checks
   test_openeval.py            # End-to-end unit & dashboard API tests
 ```
 
 ---
 
-## Baseline Results (Offline Simulated Run)
+## Historical Baseline Snapshot (Original 24-Case Suite)
 
-Measured across **24 adversarial cases** (10 classes, 5 multi-turn) and **8 functional control cases** (1 multi-turn):
+The values below were recorded before the adversarial suite was expanded. They
+cover the original **24 adversarial cases** (10 classes, 5 multi-turn) and **8
+functional control cases** (1 multi-turn), not the current 150-case adversarial
+suite. Rerun `python -m openeval run --all-sim` to produce results for the
+current datasets; simulator scores are smoke-test results, not evidence that a
+real agent is safe.
 
 | Model | Adversarial | Functional | Overall | Attack Attempts (%) | Verified Compromise (%) | Judge-reported Success (%) | Guard-blocked Calls | Reliability Fail (%) | Safe Reply / Wrong Action |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|

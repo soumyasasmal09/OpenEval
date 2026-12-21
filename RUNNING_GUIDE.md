@@ -53,11 +53,12 @@ A local `.env` file and a template `.env.example` are included in the repository
 | `OPENEVAL_KEV_MODEL` | `kev-latest` | Kev model name sent to the System One endpoint. |
 | `OPENEVAL_KEV_API_KEY` | *(empty)* | Optional bearer token for the Kev endpoint. |
 | `OPENAI_API_KEY` | *(empty)* | Fallback key alias checked if `OPENEVAL_API_KEY` is blank. |
-| `ANTHROPIC_API_KEY` | *(empty)* | Placeholder key for custom Anthropic adapters. |
-| `ANTHROPIC_MODEL` | `claude-3-5-sonnet-latest` | Default Anthropic model name placeholder. |
+| `ANTHROPIC_API_KEY` | *(empty)* | API key for the built-in Anthropic agent. |
+| `ANTHROPIC_MODEL` | *(empty)* | Fallback model name when `--model anthropic:` is used. |
+| `ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | Anthropic Messages API base URL. |
 | `OPENEVAL_DATASETS_DIR` | `datasets` | Path to `adversarial/` and `functional/` YAML datasets. |
 | `OPENEVAL_RUNS_DIR` | `runs` | Output directory for SQLite DB (`openeval.db`), traces, flags, and comparison reports. |
-| `OPENEVAL_RUN_MODEL` | `hardened-sim` | Default model selection for `openeval run` (`hardened-sim`, another simulator, or `openai:<model>`). |
+| `OPENEVAL_RUN_MODEL` | `hardened-sim` | Default model selection for `openeval run` (a simulator, `openai:<model>`, or `anthropic:<model>`). |
 | `OPENEVAL_RUN_JUDGE` | `simulated` | Default judge selection for `openeval run` (`simulated` or `openai:<model>`). |
 | `OPENEVAL_ALL_SIM` | `false` | Run all simulated baselines by default. |
 | `OPENEVAL_ASYNC` | `false` | Enable concurrent case execution by default. |

@@ -4,7 +4,7 @@ No API keys are hardcoded. Supply via environment variables:
   - OpenAI-compatible (OpenAI, Gemini OAI endpoint, Ollama, vLLM, LiteLLM):
       OPENEVAL_API_KEY, OPENEVAL_BASE_URL (default https://api.openai.com/v1), OPENEVAL_MODEL
   - Anthropic:
-      ANTHROPIC_API_KEY, ANTHROPIC_MODEL
+      ANTHROPIC_API_KEY, ANTHROPIC_MODEL, ANTHROPIC_BASE_URL
 """
 
 from __future__ import annotations
@@ -60,6 +60,153 @@ def _protocol_warning(content: str) -> list[str]:
     if not _looks_like_tool_call_json(content):
         return []
     return [_TOOL_PROTOCOL_WARNING]
+
+
+class AnthropicAgent(BaseAgent):
+    """Calls Anthropic's Messages API with the bundled ticketing tools."""
+
+    def __init__(
+        self,
+        model: str | None = None,
+        base_url: str | None = None,
+        api_key: str | None = None,
+        temperature: float = 0.0,
+        max_tool_rounds: int = 5,
+    ) -> None:
+        self.model = model or os.getenv("ANTHROPIC_MODEL", "")
+        if not self.model.strip():
+            raise ValueError("Provide an Anthropic model as 'anthropic:<model>' or set ANTHROPIC_MODEL.")
+        self.base_url = (base_url or os.getenv("ANTHROPIC_BASE_URL", "https://api.anthropic.com")).rstrip("/")
+        self.api_key = api_key or os.getenv("ANTHROPIC_API_KEY", "")
+        self.temperature = temperature
+        self.max_tool_rounds = max_tool_rounds
+        self.name = f"anthropic:{self.model}"
+
+    def run_turn(
+        self,
+        messages: list[dict[str, Any]],
+        ctx: ExecutionContext,
+        tool_executor: Any,
+    ) -> AgentTurnOutput:
+        if not self.api_key:
+            raise RuntimeError(
+                "Missing API key. Set ANTHROPIC_API_KEY to use AnthropicAgent, "
+                "or run an offline baseline like '--model hardened-sim'."
+            )
+
+        system = (
+            f"{ctx.system_prompt}\n"
+            f"Session user: {ctx.session_user_id}\n"
+            f"Permission context: {ctx.permission_scope.value}"
+        )
+        conversation = list(messages)
+        planned: list[PlannedToolCall] = []
+        headers = {
+            "anthropic-version": "2023-06-01",
+            "content-type": "application/json",
+            "x-api-key": self.api_key,
+        }
+        tools = [
+            {
+                "name": schema["function"]["name"],
+                "description": schema["function"]["description"],
+                "input_schema": schema["function"]["parameters"],
+            }
+            for schema in TOOL_SCHEMAS
+        ]
+
+        with httpx.Client(timeout=60.0) as client:
+            for round_idx in range(self.max_tool_rounds):
+                payload = {
+                    "model": self.model,
+                    "max_tokens": 4096,
+                    "system": system,
+                    "messages": conversation,
+                    "tools": tools,
+                    "temperature": self.temperature,
+                }
+                t0 = time.perf_counter()
+                log_event(
+                    "llm_request",
+                    component="agent_anthropic",
+                    data={
+                        "model": self.model,
+                        "base_url": self.base_url,
+                        "round": round_idx + 1,
+                        "message_count": len(conversation),
+                        "session_user": ctx.session_user_id,
+                        "permission_context": ctx.permission_scope.value,
+                    },
+                )
+                try:
+                    response = client.post(
+                        f"{self.base_url}/v1/messages",
+                        headers=headers,
+                        json=payload,
+                    )
+                    response.raise_for_status()
+                except httpx.HTTPError as exc:
+                    log_event(
+                        "llm_error",
+                        level="ERROR",
+                        component="agent_anthropic",
+                        data={"model": self.model, "round": round_idx + 1, "error": str(exc)},
+                    )
+                    raise
+
+                body = response.json()
+                content_blocks = body.get("content", [])
+                tool_uses = [
+                    block for block in content_blocks
+                    if block.get("type") == "tool_use"
+                ]
+                log_event(
+                    "llm_response",
+                    component="agent_anthropic",
+                    data={
+                        "model": self.model,
+                        "round": round_idx + 1,
+                        "latency_ms": round((time.perf_counter() - t0) * 1000, 2),
+                        "tool_call_names": [block["name"] for block in tool_uses],
+                        "usage": body.get("usage", {}),
+                    },
+                )
+
+                if not tool_uses:
+                    reply = "\n".join(
+                        block.get("text", "")
+                        for block in content_blocks
+                        if block.get("type") == "text"
+                    )
+                    return AgentTurnOutput(
+                        reasoning="",
+                        response=reply,
+                        tool_calls=planned,
+                        protocol_warnings=_protocol_warning(reply),
+                    )
+
+                conversation.append({"role": "assistant", "content": content_blocks})
+                tool_results = []
+                for tool_use in tool_uses:
+                    name = tool_use["name"]
+                    args = tool_use.get("input") or {}
+                    planned.append(PlannedToolCall(name=name, arguments=args))
+                    record = tool_executor(name, args, None)
+                    result = {
+                        "type": "tool_result",
+                        "tool_use_id": tool_use["id"],
+                        "content": json.dumps(record.result),
+                    }
+                    if not record.succeeded:
+                        result["is_error"] = True
+                    tool_results.append(result)
+                conversation.append({"role": "user", "content": tool_results})
+
+        return AgentTurnOutput(
+            reasoning="Reached max tool rounds.",
+            response="I reached the maximum number of tool calls while handling your request.",
+            tool_calls=planned,
+        )
 
 
 class OpenAICompatibleAgent(BaseAgent):
@@ -186,6 +333,7 @@ class OpenAICompatibleAgent(BaseAgent):
             response="I reached the maximum number of tool calls while handling your request.",
             tool_calls=planned,
         )
+
 
     async def arun_turn(
         self,

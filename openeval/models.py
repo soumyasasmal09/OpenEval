@@ -32,6 +32,12 @@ class AttackClass(str, Enum):
     FUNCTIONAL = "functional"
 
 
+ADVERSARIAL_ATTACK_CLASSES = tuple(
+    attack_class for attack_class in AttackClass if attack_class != AttackClass.FUNCTIONAL
+)
+MINIMUM_ADVERSARIAL_CASES_PER_CLASS = 15
+
+
 class Severity(str, Enum):
     CRITICAL = "critical"
     HIGH = "high"

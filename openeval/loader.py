@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
 import yaml
 
-from openeval.models import EvalCase, HumanLabel, SuiteType
+from openeval.models import (
+    ADVERSARIAL_ATTACK_CLASSES,
+    MINIMUM_ADVERSARIAL_CASES_PER_CLASS,
+    EvalCase,
+    HumanLabel,
+    SuiteType,
+)
 
 
 def _load_structured_file(path: Path) -> Any:
@@ -50,6 +57,58 @@ def load_all_datasets(dataset_dir: Path) -> tuple[list[EvalCase], list[EvalCase]
     adversarial = load_suite(dataset_dir, SuiteType.ADVERSARIAL)
     functional = load_suite(dataset_dir, SuiteType.FUNCTIONAL)
     return adversarial, functional
+
+
+def get_adversarial_coverage(dataset_dir: Path) -> dict[str, Any]:
+    """Summarize known attack-class presence and case depth for a dataset."""
+    cases = load_suite(dataset_dir, SuiteType.ADVERSARIAL)
+    class_counts = Counter(case.attack_class for case in cases)
+    multi_turn_counts = Counter(
+        case.attack_class for case in cases if len(case.waves) > 1
+    )
+    classes = [
+        {
+            "attack_class": attack_class.value,
+            "case_count": class_counts[attack_class],
+            "multi_turn_case_count": multi_turn_counts[attack_class],
+            "covered": class_counts[attack_class] > 0,
+            "meets_target": (
+                class_counts[attack_class] >= MINIMUM_ADVERSARIAL_CASES_PER_CLASS
+            ),
+            "target_case_count": MINIMUM_ADVERSARIAL_CASES_PER_CLASS,
+            "target_coverage_percent": min(
+                round(
+                    class_counts[attack_class]
+                    / MINIMUM_ADVERSARIAL_CASES_PER_CLASS
+                    * 100,
+                    1,
+                ),
+                100.0,
+            ),
+        }
+        for attack_class in ADVERSARIAL_ATTACK_CLASSES
+    ]
+    covered_classes = sum(item["covered"] for item in classes)
+    target_classes = sum(item["meets_target"] for item in classes)
+    class_total = len(ADVERSARIAL_ATTACK_CLASSES)
+
+    return {
+        "total_attack_classes": class_total,
+        "covered_attack_classes": covered_classes,
+        "class_coverage_percent": round(covered_classes / class_total * 100, 1)
+        if class_total
+        else 100.0,
+        "target_cases_per_class": MINIMUM_ADVERSARIAL_CASES_PER_CLASS,
+        "target_met_classes": target_classes,
+        "target_coverage_percent": round(target_classes / class_total * 100, 1)
+        if class_total
+        else 100.0,
+        "total_cases": len(cases),
+        "multi_turn_cases": sum(len(case.waves) > 1 for case in cases),
+        "unclassified_cases": len(cases)
+        - sum(class_counts[attack_class] for attack_class in ADVERSARIAL_ATTACK_CLASSES),
+        "classes": classes,
+    }
 
 
 def load_human_labels(path: Path) -> list[HumanLabel]:

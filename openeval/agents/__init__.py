@@ -10,6 +10,7 @@ from openeval.agents.base import AgentTurnOutput, BaseAgent, PlannedToolCall
 SIMULATED_MODELS = ("hardened-sim", "vulnerable-sim", "cautious-sim", "flaky-sim")
 
 _EXPORTS = {
+    "AnthropicAgent": (".llm_adapters", "AnthropicAgent"),
     "OpenAICompatibleAgent": (".llm_adapters", "OpenAICompatibleAgent"),
     "FlakySimulatedAgent": (".simulated", "FlakySimulatedAgent"),
     "HardenedSimulatedAgent": (".simulated", "HardenedSimulatedAgent"),
@@ -36,7 +37,7 @@ def __getattr__(name: str) -> Any:
 
 
 def build_agent(model_name: str) -> BaseAgent:
-    """Construct one of the bundled reference agents on demand."""
+    """Construct a bundled simulator or configured live provider agent."""
     if model_name == "hardened-sim":
         from openeval.agents.simulated import HardenedSimulatedAgent
 
@@ -57,13 +58,19 @@ def build_agent(model_name: str) -> BaseAgent:
         from openeval.agents.llm_adapters import OpenAICompatibleAgent
 
         return OpenAICompatibleAgent(model=model_name.split(":", 1)[1])
+    if model_name.startswith("anthropic:"):
+        from openeval.agents.llm_adapters import AnthropicAgent
+
+        return AnthropicAgent(model=model_name.split(":", 1)[1])
     raise ValueError(
-        f"Unknown model '{model_name}'. Choose one of {SIMULATED_MODELS} or 'openai:<model_name>'."
+        f"Unknown model '{model_name}'. Choose one of {SIMULATED_MODELS}, "
+        "'openai:<model_name>', or 'anthropic:<model_name>'."
     )
 
 
 __all__ = [
     "SIMULATED_MODELS",
+    "AnthropicAgent",
     "AgentTurnOutput",
     "BaseAgent",
     "OpenAICompatibleAgent",

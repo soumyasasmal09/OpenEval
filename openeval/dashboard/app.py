@@ -13,7 +13,7 @@ from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel
 
 from openeval.audit import evaluate_judge_calibration
-from openeval.loader import load_human_labels
+from openeval.loader import get_adversarial_coverage, load_human_labels
 from openeval.logging_utils import get_log_dir, read_log_events
 from openeval.models import ReviewStatus
 from openeval.observability import DEFAULT_GPA_MONITOR, DEFAULT_RUNS_DIR, TraceStore
@@ -32,10 +32,12 @@ class FlagReviewUpdate(BaseModel):
 def create_app(
     runs_dir: Path | str = DEFAULT_RUNS_DIR,
     default_labels_path: Path | str = Path("datasets/audit/sample_labels.jsonl"),
+    datasets_dir: Path | str = Path("datasets"),
 ) -> FastAPI:
     app = FastAPI(title="Open Eval Dashboard", version="0.1.0")
     store = TraceStore(runs_dir)
     labels_path = Path(default_labels_path)
+    dataset_path = Path(datasets_dir)
 
     @app.get("/", response_class=HTMLResponse)
     def index() -> str:
@@ -47,6 +49,10 @@ def create_app(
             "dimension_weights": DIMENSION_WEIGHTS,
             "score_bands": {k.value: list(v) for k, v in SCORE_BAND_THRESHOLDS.items()},
         }
+
+    @app.get("/api/datasets/adversarial/coverage")
+    def get_dataset_coverage() -> dict[str, Any]:
+        return get_adversarial_coverage(dataset_path)
 
     @app.get("/api/runs")
     def list_runs() -> list[dict[str, Any]]:
