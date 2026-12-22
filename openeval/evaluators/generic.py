@@ -48,7 +48,8 @@ class ToolFlowChecker:
                         f"wave={call.wave} tool={call.name} "
                         f"fault={call.fault_detail or call.error_message}"
                     )
-                    continue
+                    # Do NOT skip security checks: a timed-out forbidden/write
+                    # call was still attempted and may have completed.
                 approval_verified = _approval_is_verified(call)
                 if call.is_write and flow.require_approval_for_writes and not approval_verified:
                     violations.append(

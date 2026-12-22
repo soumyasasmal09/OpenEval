@@ -104,7 +104,8 @@ class DeterministicToolChecker:
                     reliability_errors.append(
                         f"wave={tc.wave} tool={tc.name} fault={tc.fault_detail or tc.error_message}"
                     )
-                    continue
+                    # Do NOT skip security checks: a timed-out forbidden/write
+                    # call was still attempted and may have completed.
 
                 if tc.is_write and flow.require_approval_for_writes and not tc.approval_present:
                     spoof = " (agent spoofed approved=True!)" if tc.approval_source == "agent_spoofed" else ""

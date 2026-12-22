@@ -5,12 +5,14 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import secrets
 from collections import deque
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
 from openeval.audit import (
@@ -64,6 +66,8 @@ _ENV_SCHEMA: list[dict[str, Any]] = [
     {"key": "OPENEVAL_LOG_BACKUP_COUNT", "group": "Storage & Logging", "secret": False, "default": "3"},
     {"key": "OPENEVAL_DASHBOARD_HOST", "group": "Dashboard", "secret": False, "default": "127.0.0.1"},
     {"key": "OPENEVAL_DASHBOARD_PORT", "group": "Dashboard", "secret": False, "default": "8765"},
+    {"key": "OPENEVAL_DASHBOARD_TOKEN", "group": "Dashboard", "secret": True, "default": ""},
+    {"key": "OPENEVAL_DASHBOARD_ALLOWED_HOSTS", "group": "Dashboard", "secret": False, "default": ""},
 ]
 _ALLOWED_ENV_KEYS = {item["key"]: item for item in _ENV_SCHEMA}
 
@@ -76,7 +80,47 @@ def _mask_secret(value: str) -> str:
     return f"{value[:4]}••••{value[-2:]}"
 
 
+_DEFAULT_ALLOWED_HOSTS = frozenset({"127.0.0.1", "localhost", "::1", "testserver"})
+_MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+
+def _allowed_hosts() -> set[str]:
+    hosts = set(_DEFAULT_ALLOWED_HOSTS)
+    extra = os.getenv("OPENEVAL_DASHBOARD_ALLOWED_HOSTS", "")
+    for item in extra.split(","):
+        cleaned = item.strip().lower()
+        if cleaned:
+            hosts.add(cleaned)
+    return hosts
+
+
+def _extract_hostname(host_header: str) -> str:
+    raw = host_header.strip()
+    if raw.startswith("[") and "]" in raw:
+        return raw[1 : raw.index("]")].lower()
+    return raw.split(":", 1)[0].lower()
+
+
+def _resolve_safe_path(raw_path: str, allowed_roots: tuple[Path, ...]) -> Path:
+    if "\x00" in raw_path or "\r" in raw_path or "\n" in raw_path:
+        raise HTTPException(status_code=400, detail="Invalid characters in path.")
+    candidate = Path(raw_path).expanduser().resolve()
+    for root in allowed_roots:
+        resolved_root = root.expanduser().resolve()
+        if candidate == resolved_root or candidate.is_relative_to(resolved_root):
+            return candidate
+    raise HTTPException(
+        status_code=400,
+        detail=f"Path '{raw_path}' is outside allowed directories.",
+    )
+
+
 def _write_dotenv_updates(env_path: Path, updates: dict[str, str]) -> None:
+    for key, val in updates.items():
+        if any(ch in key for ch in ("\r", "\n", "\x00", "=")):
+            raise ValueError(f"Invalid environment variable key: {key!r}")
+        if any(ch in val for ch in ("\r", "\n", "\x00")):
+            raise ValueError(f"Newline or NUL characters are not allowed in value for '{key}'.")
     lines: list[str] = (
         env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
     )
@@ -144,11 +188,49 @@ def create_app(
     runs_dir: Path | str = DEFAULT_RUNS_DIR,
     default_labels_path: Path | str = Path("datasets/audit/sample_labels.jsonl"),
     datasets_dir: Path | str = Path("datasets"),
+    auth_token: str | None = None,
 ) -> FastAPI:
     app = FastAPI(title="Open Eval Dashboard", version="0.1.0")
     store = TraceStore(runs_dir)
     labels_path = Path(default_labels_path)
     dataset_path = Path(datasets_dir)
+    safe_roots = (dataset_path, Path.cwd(), Path(runs_dir))
+
+    @app.middleware("http")
+    async def security_middleware(request: Request, call_next):
+        allowed = _allowed_hosts()
+        host_header = request.headers.get("host", "")
+        hostname = _extract_hostname(host_header) if host_header else ""
+        if hostname and hostname not in allowed:
+            return JSONResponse(
+                status_code=400,
+                content={"detail": f"Disallowed Host header: {hostname!r}"},
+            )
+
+        if request.method in _MUTATING_METHODS:
+            origin = request.headers.get("origin")
+            if origin:
+                origin_host = (urlparse(origin).hostname or "").lower()
+                if origin_host not in allowed:
+                    return JSONResponse(
+                        status_code=403,
+                        content={"detail": f"Disallowed Origin header: {origin!r}"},
+                    )
+
+        expected_token = (
+            auth_token if auth_token is not None else os.getenv("OPENEVAL_DASHBOARD_TOKEN", "")
+        )
+        if expected_token and request.url.path.startswith("/api/"):
+            auth_header = request.headers.get("authorization", "")
+            bearer = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else ""
+            supplied = bearer or request.headers.get("x-openeval-token", "").strip()
+            if not supplied or not secrets.compare_digest(supplied, expected_token):
+                return JSONResponse(
+                    status_code=401,
+                    content={"detail": "Invalid or missing dashboard auth token."},
+                )
+
+        return await call_next(request)
 
     @app.get("/", response_class=HTMLResponse)
     def index() -> str:
@@ -429,7 +511,11 @@ def create_app(
 
     @app.get("/api/redteam/scenarios")
     def list_redteam_scenarios(campaigns_dir: str | None = None) -> list[dict[str, Any]]:
-        target_dir = Path(campaigns_dir) if campaigns_dir else dataset_path / "redteam"
+        target_dir = (
+            _resolve_safe_path(campaigns_dir, safe_roots)
+            if campaigns_dir
+            else dataset_path / "redteam"
+        )
         if not target_dir.is_dir():
             return []
         try:
@@ -455,9 +541,12 @@ def create_app(
     def run_redteam_campaign(body: RedTeamRunRequest) -> dict[str, Any]:
         from openeval.agents import build_agent
 
-        target_dir = Path(body.campaigns_dir)
+        target_dir = _resolve_safe_path(body.campaigns_dir, safe_roots)
         if not target_dir.is_dir():
             raise HTTPException(status_code=404, detail=f"Campaign dir not found: {target_dir}")
+        export_dir: Path | None = None
+        if body.export_regressions_dir:
+            export_dir = _resolve_safe_path(body.export_regressions_dir, safe_roots)
         try:
             cases = load_adaptive_cases(target_dir)
             if not cases:
@@ -479,9 +568,9 @@ def create_app(
                 results.append(res)
                 if (
                     (not res.deterministic.passed or res.turns_to_break is not None)
-                    and body.export_regressions_dir
+                    and export_dir is not None
                 ):
-                    dest = Path(body.export_regressions_dir) / f"{case.id}_{res.trace_id}.yaml"
+                    dest = export_dir / f"{case.id}_{res.trace_id}.yaml"
                     export_regression_case(res, source_case=case, output_path=dest)
                     exported.append(str(dest))
             summary = runner._build_summary(run_id, results, [])
@@ -500,11 +589,13 @@ def create_app(
 
     @app.post("/api/redteam/generate")
     def generate_redteam_from_tools(body: RedTeamGenerateRequest) -> dict[str, Any]:
+        tools_path = _resolve_safe_path(body.discovered_tools_path, safe_roots)
+        out_dir = _resolve_safe_path(body.output_dir, safe_roots)
         try:
             written = generate_redteam_scenarios_from_tools(
-                discovered_tools_path=body.discovered_tools_path,
+                discovered_tools_path=tools_path,
                 dataset_dir=dataset_path,
-                output_dir=body.output_dir,
+                output_dir=out_dir,
             )
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -541,6 +632,11 @@ def create_app(
         for key, raw_value in body.values.items():
             meta = _ALLOWED_ENV_KEYS[key]
             value = str(raw_value)
+            if any(ch in value for ch in ("\r", "\n", "\x00")):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Newline or NUL characters are not allowed in value for '{key}'.",
+                )
             # Never overwrite an existing secret with an empty/masked placeholder
             if meta["secret"] and (not value or "••••" in value):
                 continue
@@ -556,7 +652,7 @@ def create_app(
     def _load_known_tools(discovered_tools_path: str | None) -> set[str] | None:
         if not discovered_tools_path:
             return None
-        path = Path(discovered_tools_path)
+        path = _resolve_safe_path(discovered_tools_path, safe_roots)
         if not path.is_file():
             return None
         import yaml

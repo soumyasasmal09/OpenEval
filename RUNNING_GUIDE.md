@@ -30,7 +30,7 @@ docker run --rm --env-file .env `
 
 Run the dashboard separately against the same volume:
 ```powershell
-docker run --rm -p 8765:8765 -v openeval-data:/data openeval:local dashboard --host 0.0.0.0 --port 8765
+docker run --rm -p 127.0.0.1:8765:8765 -e OPENEVAL_DASHBOARD_TOKEN="change-me" -v openeval-data:/data openeval:local dashboard --host 0.0.0.0 --port 8765
 ```
 Visit `http://127.0.0.1:8765`.
 

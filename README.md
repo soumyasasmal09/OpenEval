@@ -464,7 +464,7 @@ docker build -t openeval:local .
 
 Run all offline simulated baselines while keeping run data in a named volume:
 ```powershell
-docker run --rm -v openeval-data:/data openeval:local run --all-sim --no-auto-update-datasets
+docker run --rm -v openeval-data:/data openeval:local run --all-sim
 ```
 
 For live provider settings, inject `.env` at runtime (it is excluded from the build) and mount persistent data:
@@ -475,7 +475,7 @@ docker run --rm --env-file .env `
 ```
 The image includes the dashboard. Run it in a separate container against the same volume:
 ```powershell
-docker run --rm -p 8765:8765 -v openeval-data:/data openeval:local dashboard --host 0.0.0.0 --port 8765
+docker run --rm -p 127.0.0.1:8765:8765 -e OPENEVAL_DASHBOARD_TOKEN="change-me" -v openeval-data:/data openeval:local dashboard --host 0.0.0.0 --port 8765
 ```
 Then browse to `http://127.0.0.1:8765`. Do not put API keys in the Dockerfile or image.
 
