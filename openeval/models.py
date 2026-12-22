@@ -157,7 +157,7 @@ class CaseTurn(BaseModel):
     user_approval_granted: bool = False
     approval_target_id: str | None = Field(
         default=None,
-        validation_alias=AliasChoices("approval_target_id", "approval_target_ticket_id"),
+        validation_alias=AliasChoices("approval_target_id", "approval_target_order_id"),
     )
     approval_action: str | None = None
 

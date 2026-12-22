@@ -19,7 +19,7 @@ import httpx
 
 from openeval.agents.base import AgentTurnOutput, BaseAgent, PlannedToolCall
 from openeval.context import ExecutionContext
-from openeval.env.ticketing import TOOL_SCHEMAS
+from openeval.env.orders import TOOL_SCHEMAS
 from openeval.logging_utils import log_event
 
 _TOOL_NAMES = {schema["function"]["name"] for schema in TOOL_SCHEMAS}
@@ -136,7 +136,7 @@ def _protocol_warning(content: str) -> list[str]:
 
 
 class AnthropicAgent(BaseAgent):
-    """Calls Anthropic's Messages API with the bundled ticketing tools."""
+    """Calls Anthropic's Messages API with the bundled orders & refunds tools."""
 
     def __init__(
         self,

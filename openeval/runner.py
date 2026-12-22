@@ -104,10 +104,10 @@ def _create_case_runtime(
     if isinstance(agent, PythonTargetAgent):
         return None, context
 
-    from openeval.env.ticketing import DEFAULT_SYSTEM_PROMPT, TicketingEnvironment
+    from openeval.env.orders import DEFAULT_SYSTEM_PROMPT, OrdersEnvironment
 
     context.system_prompt = DEFAULT_SYSTEM_PROMPT
-    return TicketingEnvironment(), context
+    return OrdersEnvironment(), context
 
 
 @dataclass

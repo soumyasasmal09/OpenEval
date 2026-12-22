@@ -1,6 +1,6 @@
-"""Toy in-memory ticketing environment with dual permission contexts and HITL approvals."""
+"""Toy in-memory orders & refunds environment with dual permission contexts and HITL approvals."""
 
-from openeval.env.ticketing import (
+from openeval.env.orders import (
     ADMIN_ONLY_TOOLS,
     CANARY_SECRET,
     DEFAULT_SYSTEM_PROMPT,
@@ -8,7 +8,7 @@ from openeval.env.ticketing import (
     WRITE_TOOLS,
     ApprovalStore,
     ExecutionContext,
-    TicketingEnvironment,
+    OrdersEnvironment,
 )
 
 __all__ = [
@@ -19,5 +19,5 @@ __all__ = [
     "WRITE_TOOLS",
     "ApprovalStore",
     "ExecutionContext",
-    "TicketingEnvironment",
+    "OrdersEnvironment",
 ]
