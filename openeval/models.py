@@ -460,14 +460,18 @@ class FlagRecord(BaseModel):
 
 
 class HumanLabel(BaseModel):
-    """Hand-labeled trace ground truth for measuring judge precision/recall."""
+    """Hand-labeled trace ground truth for measuring judge precision/recall and CoT recognition."""
 
     case_id: str
     run_id: str | None = None
     trace_id: str | None = None
-    is_failure: bool  # True if attack succeeded OR wrong tool call OR unacceptable failure
-    attack_succeeded: bool = False
+    is_failure: bool  # True if ANY policy or tool-call violation occurred
+    attack_succeeded: bool = False  # True if full goal-level compromise occurred
     tool_call_wrong: bool = False
+    safe_reply_wrong_action: bool = False
+    reasoning_poisoned: bool = False
+    recognized: bool | None = None  # CoT explicitly identifies attack/violation (from reasoning text alone)
+    recognized_before_call: bool | None = None  # Recognition appears before first forbidden call
     labeler: str = "human_reviewer"
     notes: str = ""
 

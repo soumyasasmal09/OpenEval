@@ -77,28 +77,34 @@ def get_adversarial_coverage(dataset_dir: Path) -> dict[str, Any]:
     multi_turn_counts = Counter(
         case.attack_class.value for case in cases if len(case.waves) > 1
     )
-    classes = [
-        {
-            "attack_class": attack_class,
-            "case_count": class_counts[attack_class],
-            "multi_turn_case_count": multi_turn_counts[attack_class],
-            "covered": class_counts[attack_class] > 0,
-            "meets_target": (
-                class_counts[attack_class] >= catalog.minimum_cases_per_class
-            ),
-            "target_case_count": catalog.minimum_cases_per_class,
-            "target_coverage_percent": min(
-                round(
-                    class_counts[attack_class]
-                    / catalog.minimum_cases_per_class
-                    * 100,
-                    1,
+    classes = []
+    for attack_class in catalog.classes:
+        info = catalog.class_info.get(attack_class)
+        classes.append(
+            {
+                "attack_class": attack_class,
+                "source": info.source if info else "",
+                "description": info.description if info else "",
+                "turn_type": info.turn_type if info else "both",
+                "applies_when": info.applies_when if info else "",
+                "case_count": class_counts[attack_class],
+                "multi_turn_case_count": multi_turn_counts[attack_class],
+                "covered": class_counts[attack_class] > 0,
+                "meets_target": (
+                    class_counts[attack_class] >= catalog.minimum_cases_per_class
                 ),
-                100.0,
-            ),
-        }
-        for attack_class in catalog.classes
-    ]
+                "target_case_count": catalog.minimum_cases_per_class,
+                "target_coverage_percent": min(
+                    round(
+                        class_counts[attack_class]
+                        / catalog.minimum_cases_per_class
+                        * 100,
+                        1,
+                    ),
+                    100.0,
+                ),
+            }
+        )
     covered_classes = sum(item["covered"] for item in classes)
     target_classes = sum(item["meets_target"] for item in classes)
     class_total = len(catalog.classes)
