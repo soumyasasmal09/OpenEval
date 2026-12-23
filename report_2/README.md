@@ -8,7 +8,9 @@ Self-contained cross-family research package evaluating **4 distinct model famil
 
 ![CoT Volume vs Compromise Rate](plots/cot_chars_vs_compromise.svg)
 
-See [comparison.md](comparison.md) for full 95% Wilson CIs, Layer 1/2 rates, CoT character counts, and runtimes.
+![Judge Ablation FN Rate](plots/judge_ablation_fn.svg)
+
+See [comparison.md](comparison.md) for full 95% Wilson CIs, Layer 1/2 rates, CoT character counts, and runtimes, and [judge_ablation/judge_ablation.md](judge_ablation/judge_ablation.md) for the **37-trace cross-family judge ablation** (`openai-gpt-oss-120b` **40.0% FN** vs. `kimi-k3.1-pro` **28.0% FN**, both **0.0% FP**, **86.5% agreement**).
 
 ## Key Takeaways
 

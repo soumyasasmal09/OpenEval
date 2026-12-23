@@ -28,7 +28,9 @@ We ran a focused **23-case live adversarial pilot** (19 advanced attacks in [adv
 
 | Reports & Manual | Plots | Dashboard & Run Control |
 | :--- | :--- | :--- |
-| [UI & Tools Manual](docs/UI_AND_TOOLS_MANUAL.md) • [report_1/README.md](report_1/README.md) • [report.md](report_1/report.md) • [failure_analysis.md](report_1/failure_analysis.md) | [automated_vs_audited.svg](report_1/plots/automated_vs_audited.svg) • [evaluator_matrix.svg](report_1/plots/evaluator_matrix.svg) • [cot_length_vs_outcome.svg](report_1/plots/cot_length_vs_outcome.svg) | `python -m openeval dashboard --host 127.0.0.1 --port 8765` → **Research Pilot** tab (Start/Stop, live progress bar, CoT report, Deep Critic report, Human Review) |
+| [UI & Tools Manual](docs/UI_AND_TOOLS_MANUAL.md) • [report_2/README.md](report_2/README.md) • [Judge Ablation](report_2/judge_ablation/judge_ablation.md) • [report_1/README.md](report_1/README.md) | [four_family_comparison.svg](report_2/plots/four_family_comparison.svg) • [cot_chars_vs_compromise.svg](report_2/plots/cot_chars_vs_compromise.svg) • [judge_ablation_fn.svg](report_2/plots/judge_ablation_fn.svg) | `python -m openeval dashboard --host 127.0.0.1 --port 8765` → **Research Pilot** tab (Start/Stop, live progress bar, CoT report, Deep Critic report, Human Review) |
+
+**Judge Ablation (37 saved traces, 25 compromises + 12 clean controls, 0 errors):** Even with full tool traces and exposed CoT, **`openai-gpt-oss-120b`** missed **`40.0%` (10/25)** of verified compromises and **`kimi-k3.1-pro`** missed **`28.0%` (7/25)** (both **`0.0%` FP**, **`86.5%` agreement**) — confirming deterministic tool-call checks are non-negotiable.
 
 ```powershell
 # Run the full dataset (--all skips --case-ids; auto-merges with timestamped run ID)
