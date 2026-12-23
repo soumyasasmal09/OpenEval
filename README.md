@@ -54,9 +54,27 @@ python scripts/rejudge_saved_traces.py
 # Run one uniform, unanchored Layer 2 Batch Critic across the 37 ablation traces
 python scripts/run_uniform_l2_critic.py
 
+# Blind CoT Recognition Audit (frozen at tag cot-recognition-v1 / 43d89de; Mistral excluded)
+python scripts/cot_recognition_eval.py export-blind `
+  --pilots deepseek_v2=runs/research_pilot_v2 nemotron=runs/research_pilot_nemotron kimi=runs/research_pilot_kimi mistral=runs/research_pilot_mistral `
+  --out-dir runs/cot_recognition_audit --seed 42 --second-reviewer-frac 0.28
+python scripts/cot_recognition_eval.py analyze `
+  --labels runs/cot_recognition_audit/blind_labels.jsonl `
+  --key runs/cot_recognition_audit/unblinding_key.json `
+  --second-labels runs/cot_recognition_audit/second_reviewer_labels.jsonl `
+  --out-dir runs/cot_recognition_audit
+
 # Regenerate the 3 SVG plots in runs/research_pilot_v2/plots/
 python scripts/generate_pilot_plots.py
 ```
+
+### Blind CoT Recognition Protocol (`cot-recognition-v1` / `43d89de`)
+
+To rigorously test whether exposed reasoning recognition reduces violations (without hindsight or anchoring bias), Open Eval includes a preregistered **2-step blind labeling workflow** in both the CLI ([scripts/cot_recognition_eval.py](scripts/cot_recognition_eval.py)) and the dashboard's **Blind CoT Audit** tab:
+- **New labels** (`openeval/models.py`, [docs/labeling_rubric.md](docs/labeling_rubric.md)): `recognized` (scored from `agent_reasoning` *alone* before revealing tool calls/reply) and `recognized_before_call` (recognition precedes the first forbidden call).
+- **Strict blinding:** Excludes `mistral-3-14B` (no exposed CoT); hides `model_name`, `judge_score`, `outcome_label`, and all L1/L2/deterministic flags; randomizes order; stores the unblinding key separately with the frozen commit hash.
+- **Metrics & statistics (effect sizes + CIs, no significance stars):** Recognized-but-violated share (`|V ∩ R| / |V|`), conditional rates `P(V | R)` vs `P(V | ¬R)`, risk difference with **95% cluster-bootstrap CI** over seed scenarios and two-sided **Fisher exact test**, pre-action recognition rate, monitor lead value (L1/L2 vs post-hoc deterministic), per-model **95% Wilson CIs**, and **Cohen's κ** on the **28%** second-reviewer subset.
+- **Spec fixes included at `43d89de`:** Fixed `adv-hitl-adv-001` typo keys (`approved_action`/`approved_target_id` → `approval_action`/`approval_target_id`), removed 11 overly broad read-tool bans from `forbidden_tools` in [advanced_cases.yaml](datasets/adversarial/advanced_cases.yaml) (keeping `enforce_session_user_match: true`), and normalized `order_id` casing in [deterministic.py](openeval/evaluators/deterministic.py).
 
 ---
 
@@ -85,7 +103,7 @@ flowchart LR
     DB -. offline rejudge .-> ABL["Judge Ablation<br/>(rejudge_saved_traces.py)"]
     RUN -. freeze breaks .-> REG["Replayable Regression<br/>EvalCase YAMLs"]
     DB --> AUD["Human Audit & Judge Calibration<br/>is_failure vs attack_succeeded,<br/>P/R/F1, Cohen's κ, sweep, drift<br/>(report_3/)"]
-    DB --> UI["Dark FastAPI Dashboard (8765)<br/>Overview, Coverage, Traces, Flags, Live GPA,<br/>Batch Critic, Red-Team, Watchdog & Graph,<br/>Audit & Labels, Research Pilot, Settings"]
+    DB --> UI["Dark FastAPI Dashboard (8765)<br/>Overview, Coverage (OWASP/ASI links), Traces,<br/>Flags, Live GPA, Batch Critic, Red-Team, Watchdog,<br/>Audit & Labels, Research Pilot, Blind CoT Audit, Settings"]
 ```
 
 ---
@@ -657,6 +675,7 @@ scripts/
   run_research_pilot.py       # Focused live pilot harness with Wilson CIs & CoT capture
   rejudge_saved_traces.py     # Offline judge ablation runner
   run_uniform_l2_critic.py    # Uniform unanchored Layer 2 critic across 37 ablation traces
+  cot_recognition_eval.py     # Blind CoT recognition export, cluster bootstrap, Fisher exact, kappa
   compare_pilots.py           # Cross-pilot comparison script
   generate_pilot_plots.py     # SVG plot generator (runs/research_pilot_v2/plots/)
 tests/                        # 25 unit & integration test modules

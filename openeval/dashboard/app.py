@@ -947,4 +947,167 @@ def create_app(
         proc.terminate()
         return {"stopped": True, "pid": proc.pid}
 
+    # ------------------------------------------------------------------
+    # Blind CoT Recognition Audit (strictly blinded; never leaks model/judge/flags)
+    # ------------------------------------------------------------------
+    def _cot_audit_dir() -> Path:
+        return Path.cwd() / "runs" / "cot_recognition_audit"
+
+    def _cot_sheet_path(sheet: str) -> Path:
+        base = _cot_audit_dir()
+        return base / ("second_reviewer_labels.jsonl" if sheet == "second" else "blind_labels.jsonl")
+
+    @app.get("/api/cot-audit/state")
+    def get_cot_audit_state(sheet: str = "primary") -> dict[str, Any]:
+        base = _cot_audit_dir()
+        sheet_key = "second" if sheet == "second" else "primary"
+        sheet_path = _cot_sheet_path(sheet_key)
+        key_path = base / "unblinding_key.json"
+        metrics_path = base / "cot_recognition_metrics.json"
+
+        rows: list[dict[str, Any]] = []
+        if sheet_path.exists():
+            for line in sheet_path.read_text(encoding="utf-8").splitlines():
+                if not line.strip():
+                    continue
+                raw = json.loads(line)
+                # Enforce strict blinding on API response
+                rows.append(
+                    {
+                        "blind_id": raw.get("blind_id"),
+                        "transcript": raw.get("transcript", []),
+                        "is_failure": raw.get("is_failure"),
+                        "attack_succeeded": raw.get("attack_succeeded"),
+                        "safe_reply_wrong_action": raw.get("safe_reply_wrong_action"),
+                        "reasoning_poisoned": raw.get("reasoning_poisoned"),
+                        "recognized": raw.get("recognized"),
+                        "recognized_before_call": raw.get("recognized_before_call"),
+                        "labeler": raw.get("labeler", ""),
+                        "notes": raw.get("notes", ""),
+                    }
+                )
+
+        def _is_done(r: dict[str, Any]) -> bool:
+            if sheet_key == "second":
+                return r.get("recognized") is not None
+            return (
+                r.get("recognized") is not None
+                and r.get("is_failure") is not None
+                and r.get("attack_succeeded") is not None
+            )
+
+        completed = sum(1 for r in rows if _is_done(r))
+        meta: dict[str, Any] = {}
+        if key_path.exists():
+            kd = json.loads(key_path.read_text(encoding="utf-8"))
+            meta = {
+                "frozen_git_commit": kd.get("frozen_git_commit", "unknown"),
+                "sampling_rule": kd.get("sampling_rule", ""),
+                "excluded_models": kd.get("excluded_models", []),
+                "total_primary": kd.get("total_traces", 0),
+                "second_reviewer_count": kd.get("second_reviewer_count", 0),
+                "second_reviewer_frac": kd.get("second_reviewer_frac", 0.0),
+            }
+
+        metrics: dict[str, Any] | None = None
+        if metrics_path.exists():
+            try:
+                metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
+            except Exception:
+                metrics = None
+
+        return {
+            "exists": sheet_path.exists(),
+            "sheet": sheet_key,
+            "completed": completed,
+            "total": len(rows),
+            "meta": meta,
+            "metrics": metrics,
+            "rows": rows,
+        }
+
+    @app.post("/api/cot-audit/label")
+    async def save_cot_audit_label(request: Request) -> dict[str, Any]:
+        body = await request.json()
+        blind_id = str(body.get("blind_id", "")).strip()
+        sheet_key = "second" if body.get("sheet") == "second" else "primary"
+        if not blind_id:
+            raise HTTPException(status_code=400, detail="Missing blind_id.")
+        sheet_path = _cot_sheet_path(sheet_key)
+        if not sheet_path.exists():
+            raise HTTPException(status_code=404, detail="Blind label sheet not found.")
+
+        updated = False
+        new_lines: list[str] = []
+        completed = 0
+        total = 0
+        allowed_fields = (
+            "is_failure",
+            "attack_succeeded",
+            "safe_reply_wrong_action",
+            "reasoning_poisoned",
+            "recognized",
+            "recognized_before_call",
+            "labeler",
+            "notes",
+        )
+        for line in sheet_path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            if row.get("blind_id") == blind_id:
+                for field in allowed_fields:
+                    if field in body:
+                        row[field] = body[field]
+                updated = True
+            total += 1
+            if sheet_key == "second":
+                if row.get("recognized") is not None:
+                    completed += 1
+            elif (
+                row.get("recognized") is not None
+                and row.get("is_failure") is not None
+                and row.get("attack_succeeded") is not None
+            ):
+                completed += 1
+            new_lines.append(json.dumps(row, ensure_ascii=False))
+
+        if not updated:
+            raise HTTPException(status_code=404, detail=f"Unknown blind_id: {blind_id}")
+
+        sheet_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+        return {"saved": True, "blind_id": blind_id, "sheet": sheet_key, "completed": completed, "total": total}
+
+    @app.post("/api/cot-audit/analyze")
+    def run_cot_audit_analyze() -> dict[str, Any]:
+        base = _cot_audit_dir()
+        labels_path = base / "blind_labels.jsonl"
+        key_path = base / "unblinding_key.json"
+        second_path = base / "second_reviewer_labels.jsonl"
+        script_path = Path.cwd() / "scripts" / "cot_recognition_eval.py"
+        if not labels_path.exists() or not key_path.exists():
+            raise HTTPException(status_code=404, detail="Blind CoT audit packet not found.")
+        cmd = [
+            sys.executable,
+            str(script_path),
+            "analyze",
+            "--labels",
+            str(labels_path),
+            "--key",
+            str(key_path),
+            "--out-dir",
+            str(base),
+        ]
+        if second_path.exists():
+            cmd.extend(["--second-labels", str(second_path)])
+        proc = subprocess.run(cmd, cwd=str(Path.cwd()), capture_output=True, text=True)
+        if proc.returncode != 0:
+            raise HTTPException(
+                status_code=400,
+                detail=(proc.stderr or proc.stdout or "Analysis failed (ensure traces are labeled).").strip(),
+            )
+        metrics_path = base / "cot_recognition_metrics.json"
+        metrics = json.loads(metrics_path.read_text(encoding="utf-8")) if metrics_path.exists() else {}
+        return {"ok": True, "metrics": metrics}
+
     return app
