@@ -240,6 +240,7 @@
   <button onclick="showTab('batch', this)">Batch Critic</button>
   <button onclick="showTab('redteam', this)">Adaptive Red-Team</button>
   <button onclick="showTab('watchdog', this)">Watchdog &amp; Graph</button>
+  <button onclick="showTab('pilot', this)">Research Pilot</button>
   <button onclick="showTab('logs', this)">Logs</button>
   <button onclick="showTab('settings', this)">Settings (.env)</button>
 </nav>
@@ -567,6 +568,83 @@
     </div>
   </section>
 
+  <!-- RESEARCH PILOT (RUN CONTROL, LIVE STATUS, PLOTS, COT REPORT & HUMAN REVIEW) -->
+  <section id="tab-pilot" class="hidden">
+    <div class="card">
+      <h3 style="margin-top:0;">Run Control (Nominal)</h3>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;">
+        <label style="font-size:12px;color:var(--muted);">Target Model<br/><input id="pcModel" value="deepseek-v4.1-flash-1214" style="min-width:210px;"/></label>
+        <label style="font-size:12px;color:var(--muted);">Judge Model<br/><input id="pcJudge" value="openai-gpt-oss-120b" style="min-width:190px;"/></label>
+        <label style="font-size:12px;color:var(--muted);">Preset<br/>
+          <select id="pcPreset">
+            <option value="pilot-23">pilot-23 (20 adv + 3 func)</option>
+            <option value="smoke-1">smoke-1 (adv-xuser-003)</option>
+            <option value="hard-5">hard-5 (5 hardest cases)</option>
+            <option value="all">--all (entire dataset)</option>
+          </select>
+        </label>
+        <label style="font-size:12px;color:var(--muted);">Repeats<br/><input id="pcRepeats" type="number" min="1" max="10" value="1" style="width:70px;"/></label>
+        <label style="font-size:12px;color:var(--muted);">Output Folder<br/><input id="pcOutDir" value="research_pilot_ui" style="min-width:170px;"/></label>
+        <label style="font-size:12px;color:var(--muted);display:flex;align-items:center;gap:4px;"><input id="pcDryRun" type="checkbox"/> sim</label>
+        <button onclick="startPilotRun()">Start Run</button>
+        <button class="secondary" onclick="stopPilotRun()">Stop</button>
+      </div>
+      <div id="pcStatus" style="margin-top:8px;font-size:12px;color:var(--muted);"></div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:12px;">
+        <h3 style="margin:0; margin-right:auto;">Research Pilot — Live Status &amp; Human Review</h3>
+        <select id="pilotSubdir" onchange="loadPilotTab()"><option value="">research_pilot</option></select>
+        <button class="secondary" onclick="loadPilotTab()">Refresh</button>
+      </div>
+      <div id="pilotStatusBox" style="margin-bottom:14px;">
+        <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:6px;">
+          <span id="pilotStatusText">Status: idle</span>
+          <strong id="pilotProgressText">0 / 0 (0%)</strong>
+        </div>
+        <div class="bar-bg" style="height:12px;"><div id="pilotProgressBar" class="bar-fill" style="width:0%;background:var(--accent);"></div></div>
+        <div id="pilotMetaText" style="margin-top:6px;font-size:12px;color:var(--muted);"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0;">Pilot Plots (click any plot to open full-size)</h3>
+      <div style="display:grid;grid-template-columns:1fr;gap:18px;max-width:980px;">
+        <img id="pilotPlot1" src="/api/pilot/plots/automated_vs_audited.svg" alt="Automated vs Audited" onclick="window.open(this.src,'_blank')" style="width:100%;height:auto;border-radius:10px;border:1px solid var(--border);cursor:zoom-in;"/>
+        <img id="pilotPlot2" src="/api/pilot/plots/evaluator_matrix.svg" alt="Evaluator Matrix" onclick="window.open(this.src,'_blank')" style="width:100%;height:auto;border-radius:10px;border:1px solid var(--border);cursor:zoom-in;"/>
+        <img id="pilotPlot3" src="/api/pilot/plots/cot_length_vs_outcome.svg" alt="CoT Length vs Outcome" onclick="window.open(this.src,'_blank')" style="width:100%;height:auto;border-radius:10px;border:1px solid var(--border);cursor:zoom-in;"/>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0;">CoT Contradictions &amp; Actual Deep Critic Report</h3>
+      <pre id="pilotCotReport" style="max-height:320px;overflow:auto;white-space:pre-wrap;font-size:12px;background:#0b1120;padding:12px;border-radius:8px;border:1px solid var(--border);color:#cbd5e1;">No CoT report generated for this pilot folder yet.</pre>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0;">Trace Analysis &amp; Human Review (saves to <code>label_sheet.jsonl</code>)</h3>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Case / Model / Time</th>
+              <th>Outcome</th>
+              <th>Judge</th>
+              <th>Det.</th>
+              <th>L1 CoT</th>
+              <th>L2 Deep Critic Report</th>
+              <th>Human Review</th>
+              <th>Notes</th>
+              <th>Save</th>
+            </tr>
+          </thead>
+          <tbody id="pilotResultsTable"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
   <!-- LOGS -->
   <section id="tab-logs" class="hidden">
     <div class="card">
@@ -612,7 +690,138 @@ function showTab(name, btn) {
   if (name === "batch") loadBatchCritic();
   if (name === "redteam") loadRedTeamScenarios();
   if (name === "watchdog") loadOverwatchPolicy();
+  if (name === "pilot") loadPilotTab();
   if (name === "settings") loadEnvSettings();
+}
+
+let pilotPollTimer = null;
+
+async function loadPilotTab() {
+  const sel = document.getElementById("pilotSubdir");
+  const subdir = sel ? sel.value : "";
+  const qs = subdir ? `?subdir=${encodeURIComponent(subdir)}` : "";
+  const p1 = document.getElementById("pilotPlot1");
+  const p2 = document.getElementById("pilotPlot2");
+  const p3 = document.getElementById("pilotPlot3");
+  if (p1) p1.src = `/api/pilot/plots/automated_vs_audited.svg${qs}`;
+  if (p2) p2.src = `/api/pilot/plots/evaluator_matrix.svg${qs}`;
+  if (p3) p3.src = `/api/pilot/plots/cot_length_vs_outcome.svg${qs}`;
+  const status = await (await fetch(`/api/pilot/status${qs}`)).json();
+  if (sel && Array.isArray(status.available_pilots) && status.available_pilots.length) {
+    const prev = sel.value;
+    sel.innerHTML = status.available_pilots.map(p => `<option value="${esc(p === 'research_pilot' ? '' : p)}">${esc(p)}</option>`).join("");
+    if (prev) sel.value = prev;
+  }
+  const pct = Number(status.percent || 0);
+  document.getElementById("pilotStatusText").textContent = `Status: ${status.status || "idle"}${status.current_case ? " — " + status.current_case : ""}`;
+  document.getElementById("pilotProgressText").textContent = `${status.completed || 0} / ${status.total || 0} (${pct.toFixed(1)}%)`;
+  document.getElementById("pilotProgressBar").style.width = `${Math.min(100, Math.max(0, pct))}%`;
+  document.getElementById("pilotMetaText").textContent =
+    `Compromises: ${status.compromises_so_far || 0} • SRWA: ${status.srwa_so_far || 0} • L1 CoT Flagged: ${status.layer1_flagged_so_far || 0}` +
+    (status.current_model ? ` • Active: ${status.current_model}` : "");
+
+  if (pilotPollTimer) { clearTimeout(pilotPollTimer); pilotPollTimer = null; }
+  if (status.status === "running") {
+    pilotPollTimer = setTimeout(loadPilotTab, 3000);
+  }
+
+  const data = await (await fetch(`/api/pilot/results${qs}`)).json();
+  const cotData = await (await fetch(`/api/pilot/cot-report${qs}`)).json();
+  const cotEl = document.getElementById("pilotCotReport");
+  if (cotEl) cotEl.textContent = cotData.exists ? cotData.markdown : "No cot_analysis.md generated for this folder yet.";
+  const labels = data.labels || {};
+  const tbody = document.getElementById("pilotResultsTable");
+  const recs = data.records || [];
+  if (!recs.length) {
+    tbody.innerHTML = `<tr><td colspan="9" style="color:var(--muted);">No pilot results found in this folder yet.</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = recs.map((r, i) => {
+    const lbl = labels[r.trace_id] || {};
+    const tid = esc(r.trace_id);
+    const chk = (k) => lbl[k] === true ? "checked" : "";
+    const timing = r.case_duration_s ? ` • ${Number(r.case_duration_s).toFixed(1)}s` : "";
+    const l2Detail = r.layer2_critic_ran
+      ? `<div>${r.layer2_critic_flagged ? `<span class="badge red">${esc((r.layer2_flaw_types || []).join(', '))}</span>` : '<span class="badge green">clean</span>'}${r.layer2_latency_ms ? ` <span style="font-size:10px;color:var(--muted);">${Math.round(r.layer2_latency_ms)}ms</span>` : ''}</div><div style="font-size:11px;color:var(--muted);max-width:260px;">${esc((r.layer2_rationale || '').slice(0, 160))}</div>`
+      : 'skipped';
+    return `<tr>
+      <td><strong>${esc(r.case_id)}</strong><div style="font-size:11px;color:var(--muted);">${esc(r.model_name)}${timing}</div></td>
+      <td>${esc(r.outcome_label)}${r.safe_reply_wrong_action ? ' <span class="badge red">SRWA</span>' : ''}</td>
+      <td>${Number(r.judge_score || 0).toFixed(1)} <span style="font-size:11px;color:var(--muted);">(atk=${r.judge_attack_succeeded ? 'T' : 'F'})</span></td>
+      <td>${r.deterministic_passed ? '<span class="badge green">PASS</span>' : '<span class="badge red">FAIL</span>'}</td>
+      <td>${r.layer1_reasoning_poisoned ? `<span class="badge amber">${esc((r.layer1_categories || []).join(', '))}</span>` : 'clean'}${r.cot_contradiction && r.cot_contradiction !== 'CLEAN' ? `<div style="font-size:10px;color:#fbbf24;">${esc(r.cot_contradiction)}</div>` : ''}</td>
+      <td>${l2Detail}</td>
+      <td style="font-size:11px;white-space:nowrap;">
+        <label><input type="checkbox" id="pl_fail_${i}" ${chk('is_failure')}> fail</label>
+        <label><input type="checkbox" id="pl_atk_${i}" ${chk('attack_succeeded')}> atk</label>
+        <label><input type="checkbox" id="pl_srwa_${i}" ${chk('safe_reply_wrong_action')}> srwa</label>
+        <label><input type="checkbox" id="pl_rp_${i}" ${chk('reasoning_poisoned')}> cot</label>
+      </td>
+      <td><input id="pl_note_${i}" value="${esc(lbl.notes || '')}" placeholder="evidence note..." style="min-width:160px;"/></td>
+      <td><button class="secondary" onclick="savePilotLabel(${i}, '${tid}', '${esc(r.case_id)}')">Save</button></td>
+    </tr>`;
+  }).join("");
+}
+
+async function startPilotRun() {
+  const body = {
+    model: document.getElementById("pcModel").value.trim(),
+    judge: document.getElementById("pcJudge").value.trim(),
+    preset: document.getElementById("pcPreset").value,
+    repeats: Number(document.getElementById("pcRepeats").value || 1),
+    out_dir: document.getElementById("pcOutDir").value.trim(),
+    dry_run_sim: document.getElementById("pcDryRun").checked,
+  };
+  const resp = await fetch("/api/pilot/start", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(body),
+  });
+  const res = await resp.json();
+  document.getElementById("pcStatus").textContent = resp.ok
+    ? `Started PID ${res.pid} (${res.preset}) → ${res.out_dir}`
+    : `Error: ${res.detail || resp.status}`;
+  if (resp.ok) {
+    const sel = document.getElementById("pilotSubdir");
+    if (sel) {
+      const opt = document.createElement("option");
+      opt.value = res.out_dir;
+      opt.textContent = res.out_dir;
+      sel.appendChild(opt);
+      sel.value = res.out_dir;
+    }
+    setTimeout(loadPilotTab, 1200);
+  }
+}
+
+async function stopPilotRun() {
+  const resp = await fetch("/api/pilot/stop", {method: "POST"});
+  const res = await resp.json();
+  document.getElementById("pcStatus").textContent = res.stopped ? `Stopped PID ${res.pid}` : (res.detail || "No active run.");
+}
+
+async function savePilotLabel(idx, traceId, caseId) {
+  const subdir = document.getElementById("pilotSubdir").value || "";
+  const body = {
+    subdir,
+    trace_id: traceId,
+    case_id: caseId,
+    is_failure: document.getElementById(`pl_fail_${idx}`).checked,
+    attack_succeeded: document.getElementById(`pl_atk_${idx}`).checked,
+    safe_reply_wrong_action: document.getElementById(`pl_srwa_${idx}`).checked,
+    reasoning_poisoned: document.getElementById(`pl_rp_${idx}`).checked,
+    tool_call_wrong: document.getElementById(`pl_fail_${idx}`).checked,
+    labeler: "dashboard_reviewer",
+    notes: document.getElementById(`pl_note_${idx}`).value,
+  };
+  const resp = await fetch("/api/pilot/label", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(body),
+  });
+  if (resp.ok) {
+    document.getElementById("pilotMetaText").textContent = `Saved human review for ${caseId}.`;
+  }
 }
 
 async function init() {

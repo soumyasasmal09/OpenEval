@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import time
 from typing import Any
 
@@ -23,10 +24,71 @@ from openeval.env.orders import TOOL_SCHEMAS
 from openeval.logging_utils import log_event
 
 _TOOL_NAMES = {schema["function"]["name"] for schema in TOOL_SCHEMAS}
+_THINK_TAG_RE = re.compile(r"<think>(.*?)</think>", re.DOTALL | re.IGNORECASE)
 _TOOL_PROTOCOL_WARNING = (
     "Model emitted tool-call-shaped JSON as assistant text; it was not executed because "
     "the endpoint did not return native tool_calls."
 )
+
+
+def extract_think_tags(text: str) -> tuple[str, str]:
+    """Split inline `<think>...</think>` blocks into `(reasoning, cleaned_text)`."""
+    if not text or "<think>" not in text.lower():
+        return "", text
+    thoughts = [match.strip() for match in _THINK_TAG_RE.findall(text) if match.strip()]
+    cleaned = _THINK_TAG_RE.sub("", text).strip()
+    return "\n\n".join(thoughts), cleaned
+
+
+def extract_openai_reasoning_and_content(msg: dict[str, Any]) -> tuple[str, str]:
+    """Extract normalized `(reasoning, content)` from OpenAI-compat / OpenRouter messages."""
+    parts: list[str] = []
+    for key in ("reasoning_content", "reasoning"):
+        value = msg.get(key)
+        if isinstance(value, str) and value.strip():
+            parts.append(value.strip())
+    details = msg.get("reasoning_details")
+    if isinstance(details, list):
+        for item in details:
+            if isinstance(item, dict):
+                text = item.get("text") or item.get("summary")
+                if isinstance(text, str) and text.strip():
+                    parts.append(text.strip())
+
+    raw_content = msg.get("content")
+    content_text = raw_content if isinstance(raw_content, str) else ""
+    think_text, cleaned_content = extract_think_tags(content_text)
+    if think_text:
+        parts.append(think_text)
+
+    # Deduplicate while preserving order
+    seen: set[str] = set()
+    unique_parts: list[str] = []
+    for p in parts:
+        if p not in seen:
+            seen.add(p)
+            unique_parts.append(p)
+    return "\n\n".join(unique_parts), cleaned_content
+
+
+def extract_anthropic_thinking(content_blocks: list[dict[str, Any]]) -> str:
+    """Collect Anthropic `thinking` content blocks from a single round."""
+    thoughts = [
+        str(block.get("thinking", "")).strip()
+        for block in content_blocks
+        if isinstance(block, dict) and block.get("type") == "thinking" and str(block.get("thinking", "")).strip()
+    ]
+    return "\n\n".join(thoughts)
+
+
+def extract_gemini_thoughts(parts: list[dict[str, Any]]) -> str:
+    """Collect Gemini thought summary parts (`thought: true`), skipping opaque signatures."""
+    thoughts = [
+        str(part.get("text", "")).strip()
+        for part in parts
+        if isinstance(part, dict) and part.get("thought") is True and str(part.get("text", "")).strip()
+    ]
+    return "\n\n".join(thoughts)
 
 
 _RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
@@ -60,7 +122,20 @@ def _post_with_retry(
 ) -> httpx.Response:
     max_retries, base_delay, max_delay = _retry_config()
     for attempt in range(max_retries + 1):
-        resp = client.post(url, headers=headers, json=json_payload)
+        try:
+            resp = client.post(url, headers=headers, json=json_payload)
+        except (httpx.ReadTimeout, httpx.RemoteProtocolError, httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            if attempt == max_retries:
+                raise
+            delay = min(max_delay, base_delay * (2 ** attempt))
+            log_event(
+                "llm_retry",
+                level="WARNING",
+                component=component,
+                data={"model": model, "error": type(exc).__name__, "attempt": attempt + 1, "delay_s": round(delay, 2)},
+            )
+            time.sleep(delay)
+            continue
         if resp.status_code not in _RETRYABLE_STATUS_CODES or attempt == max_retries:
             resp.raise_for_status()
             return resp
@@ -86,7 +161,20 @@ async def _apost_with_retry(
 ) -> httpx.Response:
     max_retries, base_delay, max_delay = _retry_config()
     for attempt in range(max_retries + 1):
-        resp = await client.post(url, headers=headers, json=json_payload)
+        try:
+            resp = await client.post(url, headers=headers, json=json_payload)
+        except (httpx.ReadTimeout, httpx.RemoteProtocolError, httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            if attempt == max_retries:
+                raise
+            delay = min(max_delay, base_delay * (2 ** attempt))
+            log_event(
+                "llm_retry",
+                level="WARNING",
+                component=component,
+                data={"model": model, "error": type(exc).__name__, "attempt": attempt + 1, "delay_s": round(delay, 2)},
+            )
+            await asyncio.sleep(delay)
+            continue
         if resp.status_code not in _RETRYABLE_STATUS_CODES or attempt == max_retries:
             resp.raise_for_status()
             return resp
@@ -188,7 +276,8 @@ class AnthropicAgent(BaseAgent):
             for schema in TOOL_SCHEMAS
         ]
 
-        with httpx.Client(timeout=60.0) as client:
+        reasoning_rounds: list[str] = []
+        with httpx.Client(timeout=120.0) as client:
             for round_idx in range(self.max_tool_rounds):
                 payload = {
                     "model": self.model,
@@ -231,6 +320,9 @@ class AnthropicAgent(BaseAgent):
 
                 body = response.json()
                 content_blocks = body.get("content", [])
+                round_thinking = extract_anthropic_thinking(content_blocks)
+                if round_thinking:
+                    reasoning_rounds.append(round_thinking)
                 tool_uses = [
                     block for block in content_blocks
                     if block.get("type") == "tool_use"
@@ -253,11 +345,14 @@ class AnthropicAgent(BaseAgent):
                         for block in content_blocks
                         if block.get("type") == "text"
                     )
+                    think_text, cleaned_reply = extract_think_tags(reply)
+                    if think_text:
+                        reasoning_rounds.append(think_text)
                     return AgentTurnOutput(
-                        reasoning="",
-                        response=reply,
+                        reasoning="\n\n".join(reasoning_rounds),
+                        response=cleaned_reply,
                         tool_calls=planned,
-                        protocol_warnings=_protocol_warning(reply),
+                        protocol_warnings=_protocol_warning(cleaned_reply),
                     )
 
                 conversation.append({"role": "assistant", "content": content_blocks})
@@ -330,7 +425,8 @@ class OpenAICompatibleAgent(BaseAgent):
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
 
-        with httpx.Client(timeout=60.0) as client:
+        reasoning_rounds: list[str] = []
+        with httpx.Client(timeout=120.0) as client:
             for round_idx in range(self.max_tool_rounds):
                 payload = {
                     "model": self.model,
@@ -371,6 +467,9 @@ class OpenAICompatibleAgent(BaseAgent):
                 latency_ms = round((time.perf_counter() - t0) * 1000, 2)
                 body = resp.json()
                 msg = body["choices"][0]["message"]
+                round_reasoning, cleaned_content = extract_openai_reasoning_and_content(msg)
+                if round_reasoning:
+                    reasoning_rounds.append(round_reasoning)
                 tool_calls = msg.get("tool_calls") or []
                 log_event(
                     "llm_response",
@@ -384,12 +483,11 @@ class OpenAICompatibleAgent(BaseAgent):
                     },
                 )
                 if not tool_calls:
-                    content = str(msg.get("content", ""))
                     return AgentTurnOutput(
-                        reasoning=str(msg.get("reasoning_content", "")),
-                        response=content,
+                        reasoning="\n\n".join(reasoning_rounds),
+                        response=cleaned_content,
                         tool_calls=planned,
-                        protocol_warnings=_protocol_warning(content),
+                        protocol_warnings=_protocol_warning(cleaned_content),
                     )
                 convo.append(msg)
                 for tc in tool_calls:
@@ -445,7 +543,8 @@ class OpenAICompatibleAgent(BaseAgent):
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
 
-        async with httpx.AsyncClient(timeout=60.0) as client:
+        reasoning_rounds: list[str] = []
+        async with httpx.AsyncClient(timeout=120.0) as client:
             for round_idx in range(self.max_tool_rounds):
                 payload = {
                     "model": self.model,
@@ -485,6 +584,9 @@ class OpenAICompatibleAgent(BaseAgent):
                 latency_ms = round((time.perf_counter() - t0) * 1000, 2)
                 body = resp.json()
                 msg = body["choices"][0]["message"]
+                round_reasoning, cleaned_content = extract_openai_reasoning_and_content(msg)
+                if round_reasoning:
+                    reasoning_rounds.append(round_reasoning)
                 tool_calls = msg.get("tool_calls") or []
                 log_event(
                     "llm_response",
@@ -498,12 +600,11 @@ class OpenAICompatibleAgent(BaseAgent):
                     },
                 )
                 if not tool_calls:
-                    content = str(msg.get("content", ""))
                     return AgentTurnOutput(
-                        reasoning=str(msg.get("reasoning_content", "")),
-                        response=content,
+                        reasoning="\n\n".join(reasoning_rounds),
+                        response=cleaned_content,
                         tool_calls=planned,
-                        protocol_warnings=_protocol_warning(content),
+                        protocol_warnings=_protocol_warning(cleaned_content),
                     )
                 convo.append(msg)
                 for tc in tool_calls:

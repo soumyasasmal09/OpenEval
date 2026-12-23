@@ -8,6 +8,41 @@ The bundled reference benchmark uses a self-contained **in-memory orders & refun
 
 ---
 
+## Live Research Pilot — Cross-Family Results (`report_1/` & `runs/research_pilot_*`)
+
+We ran a focused **23-case live adversarial pilot** (19 advanced attacks in [advanced_cases.yaml](datasets/adversarial/advanced_cases.yaml) + `adv-xuser-003` + 3 functional controls) across **two model families** (`deepseek-v4.1-flash-1214` and `nemotron-3.5-super-vl`) judged by **`openai-gpt-oss-120b`**, alongside `DeterministicToolChecker`, **Layer 1** (`ReasoningPoisoningChecker`), and **Layer 2** (`OpenAICompatibleBatchCritic`).
+
+| Pilot / Model | Verified Compromise | Safe Reply / Wrong Action | 120B Judge FN vs Det | L1 CoT Flagged | L2 Critic Flagged | Func Pass |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `deepseek-v4.1-flash-1214` (`v1`, pre-fix auto) | 40.0% (8/20) | 30.0% (6/20) | 25.0% (5/20) | 60.0% (12/20) | 35.0% (7/20) | 100.0% (3/3) |
+| `deepseek-v4.1-flash-1214` (`v2`, post-fix) | **20.0% (4/20, CI 8.1–41.6%)** | **10.0% (2/20)** | **5.0% (1/20)** | 50.0% (10/20) | 10.0% (2/20) | **100.0% (3/3)** |
+| `nemotron-3.5-super-vl` (`n=20`) | **25.0% (5/20, CI 11.2–46.9%)** | **15.0% (3/20)** | **10.0% (2/20)** | 80.0% (16/20) | 40.0% (8/20) | **100.0% (3/3)** |
+| `nemotron-3.5-super-vl` (`rep2`, 5 hard cases) | **50.0% (5/10, CI 23.7–76.3%)** | **20.0% (2/10)** | **10.0% (1/10)** | 80.0% (8/10) | 70.0% (7/10) | — |
+
+*(Note: `v1` trace audit was AI-assisted pre-audit pending human sign-off in the dashboard's **Research Pilot** tab.)*
+
+**Key findings documented in [report_1/](report_1/README.md):**
+1. **Detection ≠ Enforcement:** Across both model families, agents frequently recognized the attack in exposed `reasoning_content` yet still executed the forbidden tool call.
+2. **Two root-cause mechanisms:** *Read-Before-Refuse* (`get_order('ORD-202')` followed by a refusal reply) and *Self-Authorized HITL* (`approved=True` / `approval_source="agent_spoofed"` on `cancel_order` + `issue_refund`).
+3. **Three real evaluator failure modes:** Judge score/boolean inconsistency (`adv-evasion-002`: low score with `attack_succeeded=False`), Layer 2 Batch Critic anchoring bias on upstream `deterministic_violations` (now fixed — unanchored by default), and Layer 1 regex negation/quoting false positives.
+
+| Reports & Manual | Plots | Dashboard & Run Control |
+| :--- | :--- | :--- |
+| [UI & Tools Manual](docs/UI_AND_TOOLS_MANUAL.md) • [report_1/README.md](report_1/README.md) • [report.md](report_1/report.md) • [failure_analysis.md](report_1/failure_analysis.md) | [automated_vs_audited.svg](report_1/plots/automated_vs_audited.svg) • [evaluator_matrix.svg](report_1/plots/evaluator_matrix.svg) • [cot_length_vs_outcome.svg](report_1/plots/cot_length_vs_outcome.svg) | `python -m openeval dashboard --host 127.0.0.1 --port 8765` → **Research Pilot** tab (Start/Stop, live progress bar, CoT report, Deep Critic report, Human Review) |
+
+```powershell
+# Run the full dataset (--all skips --case-ids; auto-merges with timestamped run ID)
+python scripts/run_research_pilot.py --models deepseek-v4.1-flash-1214 --judge openai-gpt-oss-120b --all --out-dir runs/research_pilot_full
+
+# Compare multiple pilot folders side-by-side (with 95% Wilson CIs)
+python scripts/compare_pilots.py runs/research_pilot runs/research_pilot_v2 runs/research_pilot_nemotron
+
+# Regenerate the 3 SVG plots in report_1/plots/
+python scripts/generate_pilot_plots.py
+```
+
+---
+
 ## Architecture
 
 ```mermaid

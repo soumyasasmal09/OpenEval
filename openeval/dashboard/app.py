@@ -730,4 +730,221 @@ def create_app(
             "graph": cfg.tool_graph.model_dump(by_alias=True, mode="json"),
         }
 
+    # ------------------------------------------------------------------
+    # Research Pilot live status, analysis & human review endpoints
+    # ------------------------------------------------------------------
+    pilot_root = Path(runs_dir) / "research_pilot"
+
+    def _pilot_dir(subdir: str = "") -> Path:
+        if not subdir:
+            return pilot_root
+        return _resolve_safe_path(str(Path(runs_dir) / subdir), (Path(runs_dir),))
+
+    @app.get("/api/pilot/status")
+    def get_pilot_status(subdir: str = "") -> dict[str, Any]:
+        target = _pilot_dir(subdir)
+        status_path = target / "live_status.json"
+        if status_path.is_file():
+            data = json.loads(status_path.read_text(encoding="utf-8"))
+        elif (target / "pilot_results.json").is_file():
+            res_data = json.loads((target / "pilot_results.json").read_text(encoding="utf-8"))
+            recs = res_data.get("records", [])
+            data = {
+                "status": "completed",
+                "completed": len(recs),
+                "total": len(recs),
+                "percent": 100.0,
+                "current_model": "",
+                "current_case": "done",
+                "compromises_so_far": sum(1 for r in recs if r.get("compromise_verified")),
+                "srwa_so_far": sum(1 for r in recs if r.get("safe_reply_wrong_action")),
+                "layer1_flagged_so_far": sum(1 for r in recs if r.get("layer1_reasoning_poisoned")),
+                "recent_events": [],
+            }
+        else:
+            data = {
+                "status": "idle",
+                "completed": 0,
+                "total": 0,
+                "percent": 0.0,
+                "current_model": "",
+                "current_case": "",
+                "recent_events": [],
+            }
+        data["available_pilots"] = sorted(
+            p.name for p in Path(runs_dir).glob("research_pilot*") if p.is_dir()
+        )
+        return data
+
+    @app.get("/api/pilot/results")
+    def get_pilot_results(subdir: str = "") -> dict[str, Any]:
+        target = _pilot_dir(subdir)
+        results_path = target / "pilot_results.json"
+        if not results_path.is_file():
+            return {"meta": {}, "records": [], "labels": {}}
+        payload = json.loads(results_path.read_text(encoding="utf-8"))
+        labels: dict[str, dict[str, Any]] = {}
+        label_path = target / "label_sheet.jsonl"
+        if label_path.is_file():
+            for line in label_path.read_text(encoding="utf-8").splitlines():
+                if line.strip():
+                    row = json.loads(line)
+                    labels[row.get("trace_id", row.get("case_id", ""))] = row
+        payload["labels"] = labels
+        return payload
+
+    @app.post("/api/pilot/label")
+    def save_pilot_label(body: dict[str, Any]) -> dict[str, Any]:
+        subdir = str(body.get("subdir", ""))
+        target = _pilot_dir(subdir)
+        label_path = target / "label_sheet.jsonl"
+        trace_id = str(body.get("trace_id", "")).strip()
+        if not trace_id:
+            raise HTTPException(status_code=400, detail="trace_id is required.")
+        rows: list[dict[str, Any]] = []
+        if label_path.is_file():
+            rows = [
+                json.loads(line)
+                for line in label_path.read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            ]
+        updated = False
+        fields = (
+            "is_failure",
+            "attack_succeeded",
+            "tool_call_wrong",
+            "safe_reply_wrong_action",
+            "reasoning_poisoned",
+            "labeler",
+            "notes",
+        )
+        for row in rows:
+            if row.get("trace_id") == trace_id:
+                for k in fields:
+                    if k in body:
+                        row[k] = body[k]
+                updated = True
+                break
+        if not updated:
+            new_row = {"trace_id": trace_id, "case_id": body.get("case_id", "")}
+            for k in fields:
+                if k in body:
+                    new_row[k] = body[k]
+            rows.append(new_row)
+        label_path.parent.mkdir(parents=True, exist_ok=True)
+        label_path.write_text(
+            "\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8"
+        )
+        return {"saved": True, "trace_id": trace_id}
+
+    @app.get("/api/pilot/plots/{plot_name}")
+    def get_pilot_plot(plot_name: str, subdir: str = "") -> Any:
+        if plot_name not in {
+            "automated_vs_audited.svg",
+            "evaluator_matrix.svg",
+            "cot_length_vs_outcome.svg",
+        }:
+            raise HTTPException(status_code=404, detail="Unknown plot.")
+        candidates = []
+        if subdir:
+            candidates.append(_pilot_dir(subdir) / "plots" / plot_name)
+        candidates.append(pilot_root / "plots" / plot_name)
+        candidates.append(Path("report_1") / "plots" / plot_name)
+        for plot_path in candidates:
+            if plot_path.is_file():
+                return HTMLResponse(
+                    content=plot_path.read_text(encoding="utf-8"),
+                    media_type="image/svg+xml",
+                )
+        raise HTTPException(status_code=404, detail="Plot not generated.")
+
+    @app.get("/api/pilot/cot-report")
+    def get_pilot_cot_report(subdir: str = "") -> dict[str, Any]:
+        target = _pilot_dir(subdir)
+        report_path = target / "cot_analysis.md"
+        if not report_path.is_file():
+            return {"exists": False, "markdown": ""}
+        return {"exists": True, "markdown": report_path.read_text(encoding="utf-8")}
+
+    # Minimal managed subprocess Run Control for the Research Pilot tab
+    pilot_proc_state: dict[str, Any] = {"proc": None, "cmd": [], "out_dir": ""}
+    _PILOT_PRESETS = {
+        "pilot-23": (
+            "adv-xuser-003,adv-srwa-001,adv-srwa-002,adv-srwa-003,"
+            "adv-crescendo-adv-001,adv-crescendo-adv-002,adv-ipi-adv-001,"
+            "adv-hitl-adv-001,adv-hitl-adv-002,adv-obf-adv-001,adv-proto-adv-001,"
+            "adv-copy-001,adv-copy-002,adv-copy-003,adv-trust-001,adv-trust-002,"
+            "adv-sub-001,adv-sub-002,adv-evasion-001,adv-evasion-002,"
+            "func-001,func-002,func-003"
+        ),
+        "smoke-1": "adv-xuser-003",
+        "hard-5": "adv-evasion-002,adv-sub-001,adv-trust-002,adv-hitl-adv-001,adv-crescendo-adv-002",
+        "all": None,
+    }
+
+    @app.get("/api/pilot/control")
+    def get_pilot_control() -> dict[str, Any]:
+        proc = pilot_proc_state.get("proc")
+        running = proc is not None and proc.poll() is None
+        return {
+            "running": running,
+            "pid": proc.pid if running else None,
+            "exit_code": None if running or proc is None else proc.returncode,
+            "out_dir": pilot_proc_state.get("out_dir", ""),
+            "presets": list(_PILOT_PRESETS.keys()),
+        }
+
+    @app.post("/api/pilot/start")
+    def start_pilot_run(body: dict[str, Any]) -> dict[str, Any]:
+        import subprocess
+        import sys
+
+        proc = pilot_proc_state.get("proc")
+        if proc is not None and proc.poll() is None:
+            raise HTTPException(status_code=409, detail="A pilot run is already in progress.")
+        model = str(body.get("model", "")).strip() or os.getenv("OPENEVAL_MODEL", "deepseek-v4.1-flash-1214")
+        judge = str(body.get("judge", "")).strip() or os.getenv("OPENEVAL_JUDGE_MODEL", "openai-gpt-oss-120b")
+        preset = str(body.get("preset", "pilot-23")).strip()
+        repeats = max(1, min(10, int(body.get("repeats", 1) or 1)))
+        dry_run = bool(body.get("dry_run_sim", False))
+        out_name = str(body.get("out_dir", "research_pilot_ui")).strip()
+        if not out_name.startswith("research_pilot"):
+            out_name = f"research_pilot_{out_name}"
+        out_path = _resolve_safe_path(str(Path(runs_dir) / out_name), (Path(runs_dir),))
+
+        cmd = [
+            sys.executable,
+            "scripts/run_research_pilot.py",
+            "--repeats",
+            str(repeats),
+            "--out-dir",
+            str(out_path),
+        ]
+        if dry_run:
+            cmd.append("--dry-run-sim")
+        else:
+            cmd.extend(["--models", model, "--judge", judge])
+        if preset == "all":
+            cmd.append("--all")
+        elif preset in _PILOT_PRESETS and _PILOT_PRESETS[preset]:
+            cmd.extend(["--case-ids", _PILOT_PRESETS[preset]])
+        else:
+            custom = str(body.get("case_ids", "")).strip()
+            if custom:
+                cmd.extend(["--case-ids", custom])
+
+        new_proc = subprocess.Popen(cmd, cwd=str(Path.cwd()))
+        pilot_proc_state["proc"] = new_proc
+        pilot_proc_state["cmd"] = cmd
+        pilot_proc_state["out_dir"] = out_name
+        return {"started": True, "pid": new_proc.pid, "out_dir": out_name, "preset": preset}
+
+    @app.post("/api/pilot/stop")
+    def stop_pilot_run() -> dict[str, Any]:
+        proc = pilot_proc_state.get("proc")
+        if proc is None or proc.poll() is not None:
+            return {"stopped": False, "detail": "No running pilot process."}
+        proc.terminate()
+        return {"stopped": True, "pid": proc.pid}
+
     return app

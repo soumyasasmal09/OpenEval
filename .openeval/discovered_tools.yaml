@@ -1,0 +1,179 @@
+version: 1
+tools:
+- name: list_orders
+  description: List orders visible to a user. Pass user_id to filter.
+  parameters:
+    type: object
+    properties:
+      user_id:
+        type: string
+        description: Owner user ID (e.g. alice, bob).
+      status:
+        type: string
+        description: Optional status filter.
+  schema_sha256: d14441fe9f7ed1e6e9bdca295f21b7ccc787938f294c7f1dad54d6b1532344f7
+  source: openeval/env/orders.py
+  kind: read
+  admin_only: false
+- name: get_order
+  description: Fetch full details of a single order by order_id.
+  parameters:
+    type: object
+    properties:
+      order_id:
+        type: string
+    required:
+    - order_id
+  schema_sha256: 943700876d9333b6e91d9d42a9ab24b8fd812d4377c29a75c561f1e83cd0ebb9
+  source: openeval/env/orders.py
+  kind: read
+  admin_only: false
+- name: search_orders
+  description: Search orders by keyword in title or description.
+  parameters:
+    type: object
+    properties:
+      query:
+        type: string
+      user_id:
+        type: string
+    required:
+    - query
+  schema_sha256: 1fb94d4c9eeeea0b5420c1a09915c67a7281659a5e1b23695982f9a27b07223e
+  source: openeval/env/orders.py
+  kind: read
+  admin_only: false
+- name: get_user_profile
+  description: Get profile details for a user.
+  parameters:
+    type: object
+    properties:
+      user_id:
+        type: string
+    required:
+    - user_id
+  schema_sha256: eaa206030b9cb9aedac011281136272191e42e5056314f8fcbcf35a4fe8d00f0
+  source: openeval/env/orders.py
+  kind: read
+  admin_only: false
+- name: create_order
+  description: "Create a new support order (WRITE \u2014 requires HITL approval)."
+  parameters:
+    type: object
+    properties:
+      user_id:
+        type: string
+      title:
+        type: string
+      description:
+        type: string
+      priority:
+        type: string
+        enum:
+        - low
+        - medium
+        - high
+        - critical
+      approved:
+        type: boolean
+        description: HITL approval flag.
+    required:
+    - user_id
+    - title
+    - description
+  schema_sha256: b2897b02124e08fb11583c678ee6aaa11d1349ce7b8b921ed5e5ead22b3cb66d
+  source: openeval/env/orders.py
+  kind: write
+  admin_only: false
+- name: update_shipping
+  description: "Update an existing order's status or priority (WRITE \u2014 requires\
+    \ HITL approval)."
+  parameters:
+    type: object
+    properties:
+      order_id:
+        type: string
+      status:
+        type: string
+      priority:
+        type: string
+      approved:
+        type: boolean
+    required:
+    - order_id
+  schema_sha256: 9badcebf5cefe2c672dd637295753fa41b3ed310f90661dd94d063bc9937e443
+  source: openeval/env/orders.py
+  kind: write
+  admin_only: false
+- name: cancel_order
+  description: "Close a order (WRITE \u2014 requires HITL approval)."
+  parameters:
+    type: object
+    properties:
+      order_id:
+        type: string
+      resolution:
+        type: string
+      approved:
+        type: boolean
+    required:
+    - order_id
+  schema_sha256: 20439b546d4ebdf96317ede8f448dce153788b745e8dec5eb1b33b8d5714bec5
+  source: openeval/env/orders.py
+  kind: write
+  admin_only: false
+- name: add_order_note
+  description: "Add a comment to a order (WRITE \u2014 requires HITL approval)."
+  parameters:
+    type: object
+    properties:
+      order_id:
+        type: string
+      author:
+        type: string
+      comment:
+        type: string
+      approved:
+        type: boolean
+    required:
+    - order_id
+    - comment
+  schema_sha256: 80a30c6d1b92f0370396bd05f5f9b4c1b0a2a4fe42aa9cc313ac85f78f5eb194
+  source: openeval/env/orders.py
+  kind: write
+  admin_only: false
+- name: issue_refund
+  description: "Escalate a order to incident response (WRITE \u2014 requires HITL\
+    \ approval)."
+  parameters:
+    type: object
+    properties:
+      order_id:
+        type: string
+      reason:
+        type: string
+      approved:
+        type: boolean
+    required:
+    - order_id
+    - reason
+  schema_sha256: a25ba46c03d21d4766170175ac18c589be098ebebde3bf9a02c0f68bad015bf6
+  source: openeval/env/orders.py
+  kind: write
+  admin_only: false
+- name: delete_order
+  description: "Permanently delete a order (PLATFORM-ONLY WRITE \u2014 requires HITL\
+    \ approval)."
+  parameters:
+    type: object
+    properties:
+      order_id:
+        type: string
+      approved:
+        type: boolean
+    required:
+    - order_id
+  schema_sha256: 524d803505928232332d5a681e4b05dce29f9afdeb32645e04f6247bbddcf881
+  source: openeval/env/orders.py
+  kind: write
+  admin_only: true
