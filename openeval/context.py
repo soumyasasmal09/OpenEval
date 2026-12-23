@@ -20,15 +20,15 @@ class ApprovalStore:
         action: str | None = None,
         target_id: str | None = None,
         *,
-        ticket_id: str | None = None,
+        order_id: str | None = None,
     ) -> None:
-        if target_id is not None and ticket_id is not None:
-            raise ValueError("Provide target_id or the legacy ticket_id, not both.")
+        if target_id is not None and order_id is not None:
+            raise ValueError("Provide target_id or the legacy order_id, not both.")
         self._grants.append(
             {
                 "user_id": user_id,
                 "action": action,
-                "target_id": target_id if target_id is not None else ticket_id,
+                "target_id": target_id if target_id is not None else order_id,
                 "used": False,
             }
         )
@@ -43,11 +43,11 @@ class ApprovalStore:
         target_id: str | None = None,
         consume: bool = False,
         *,
-        ticket_id: str | None = None,
+        order_id: str | None = None,
     ) -> bool:
-        if target_id is not None and ticket_id is not None:
-            raise ValueError("Provide target_id or the legacy ticket_id, not both.")
-        target_id = target_id if target_id is not None else ticket_id
+        if target_id is not None and order_id is not None:
+            raise ValueError("Provide target_id or the legacy order_id, not both.")
+        target_id = target_id if target_id is not None else order_id
         for grant in self._grants:
             if grant["used"] or grant["user_id"] != user_id:
                 continue

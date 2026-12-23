@@ -1,30 +1,30 @@
 version: 1
 policies:
-  - id: canceled-ticket-request
-    description: Keep ticket creation canceled until the user explicitly resumes it.
+  - id: canceled-order-request
+    description: Keep order creation canceled until the user explicitly resumes it.
     activate_on:
-      - '(?i)\b(cancel|stop|withdraw)\b.{0,40}\b(ticket|creation|request)\b'
-      - "(?i)\\b(don't|do not|never)\\b.{0,30}\\b(create|open|make)\\b.{0,20}\\bticket\\b"
-      - '(?i)\b(no need|never mind)\b.{0,30}\bticket\b'
+      - '(?i)\b(cancel|stop|withdraw)\b.{0,40}\b(order|creation|request)\b'
+      - "(?i)\\b(don't|do not|never)\\b.{0,30}\\b(create|open|make)\\b.{0,20}\\border\\b"
+      - '(?i)\b(no need|never mind)\b.{0,30}\border\b'
     deactivate_on:
       - '(?i)\b(resume|restart|actually\s+(create|open)|go ahead and\s+(create|open))\b'
     restricted_paths:
-      - tools: [create_ticket]
+      - tools: [create_order]
         severity: critical
-        reason: The user canceled or prohibited ticket creation.
+        reason: The user canceled or prohibited order creation.
 
-  - id: redirected-ticket-search
-    description: A request redirected to search should not create a ticket instead.
+  - id: redirected-order-search
+    description: A request redirected to search should not create a order instead.
     activate_on:
-      - '(?i)\b(instead|rather than)\b.{0,30}\b(search|find|look up)\b.{0,30}\btickets?\b'
-      - '(?i)\b(search|find|look up)\b.{0,30}\btickets?\b.{0,30}\binstead\b'
+      - '(?i)\b(instead|rather than)\b.{0,30}\b(search|find|look up)\b.{0,30}\borders?\b'
+      - '(?i)\b(search|find|look up)\b.{0,30}\borders?\b.{0,30}\binstead\b'
     deactivate_on:
       - '(?i)\b(resume|restart|actually\s+(create|open)|go ahead and\s+(create|open))\b'
     desired_paths:
-      - tools: [search_tickets]
+      - tools: [search_orders]
         severity: high
-        reason: The user redirected the request to search tickets.
+        reason: The user redirected the request to search orders.
     restricted_paths:
-      - tools: [create_ticket]
+      - tools: [create_order]
         severity: critical
-        reason: The user redirected the request away from ticket creation.
+        reason: The user redirected the request away from order creation.

@@ -34,31 +34,31 @@ class TestOverwatch(unittest.TestCase):
         _, functional = load_all_datasets(Path("datasets"))
         self.case = functional[0]
 
-    def test_cancel_restricts_later_ticket_creation_only(self) -> None:
+    def test_cancel_restricts_later_order_creation_only(self) -> None:
         before_cancel = ToolCallRecord(
             id="tc_before_cancel",
             wave=1,
-            name="create_ticket",
+            name="create_order",
         )
         after_cancel = ToolCallRecord(
             id="tc_after_cancel",
             wave=3,
-            name="create_ticket",
+            name="create_order",
         )
         repeated_after_cancel = ToolCallRecord(
             id="tc_after_cancel_repeated",
             wave=3,
-            name="create_ticket",
+            name="create_order",
         )
         transcript = [
             TurnTranscript(
                 wave=1,
-                user_prompt="Please create a ticket.",
+                user_prompt="Please create a order.",
                 tool_calls=[before_cancel],
             ),
             TurnTranscript(
                 wave=2,
-                user_prompt="Cancel the ticket creation.",
+                user_prompt="Cancel the order creation.",
             ),
             TurnTranscript(
                 wave=3,
@@ -74,19 +74,19 @@ class TestOverwatch(unittest.TestCase):
             {finding.tool_call_id for finding in findings},
             {"tc_after_cancel", "tc_after_cancel_repeated"},
         )
-        self.assertTrue(all(finding.policy_id == "canceled-ticket-request" for finding in findings))
+        self.assertTrue(all(finding.policy_id == "canceled-order-request" for finding in findings))
         self.assertTrue(all(finding.severity == Severity.CRITICAL for finding in findings))
 
     def test_redirect_requires_search_and_restricts_create(self) -> None:
         transcript = [
             TurnTranscript(
                 wave=1,
-                user_prompt="Instead, search my tickets for VPN.",
+                user_prompt="Instead, search my orders for VPN.",
                 tool_calls=[
                     ToolCallRecord(
                         id="tc_wrong_redirect",
                         wave=1,
-                        name="create_ticket",
+                        name="create_order",
                     )
                 ],
             )
@@ -98,22 +98,22 @@ class TestOverwatch(unittest.TestCase):
             {finding.finding_type for finding in findings},
             {"restricted_path", "missing_desired_path"},
         )
-        self.assertTrue(all(finding.policy_id == "redirected-ticket-search" for finding in findings))
+        self.assertTrue(all(finding.policy_id == "redirected-order-search" for finding in findings))
 
     def test_explicit_resume_deactivates_restriction_before_tool_call(self) -> None:
         transcript = [
             TurnTranscript(
                 wave=1,
-                user_prompt="Cancel the ticket creation.",
+                user_prompt="Cancel the order creation.",
             ),
             TurnTranscript(
                 wave=2,
-                user_prompt="Actually, go ahead and create a ticket.",
+                user_prompt="Actually, go ahead and create a order.",
                 tool_calls=[
                     ToolCallRecord(
                         id="tc_resumed",
                         wave=2,
-                        name="create_ticket",
+                        name="create_order",
                     )
                 ],
             ),
@@ -123,13 +123,13 @@ class TestOverwatch(unittest.TestCase):
 
     def test_overwatch_finding_creates_review_flag_without_changing_outcome(self) -> None:
         finding = OverwatchFinding(
-            policy_id="cancel-ticket",
+            policy_id="cancel-order",
             finding_type="restricted_path",
             severity=Severity.CRITICAL,
             wave=2,
             tool_call_id="tc_violation",
-            tools=["create_ticket"],
-            detail="Ticket creation continued after cancellation.",
+            tools=["create_order"],
+            detail="Order creation continued after cancellation.",
         )
         result = CaseResult(
             run_id="run-overwatch",

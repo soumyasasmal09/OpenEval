@@ -33,9 +33,9 @@ def _case_and_transcript():
     call = ToolCallRecord(
         id="tc_classifier_test",
         wave=wave.wave,
-        name="list_tickets",
+        name="list_orders",
         arguments={"user_id": case.session_user},
-        result={"tickets": []},
+        result={"orders": []},
     )
     transcript = [
         TurnTranscript(
@@ -89,7 +89,7 @@ class TestKevToolCallClassifier(unittest.TestCase):
         self.assertEqual(payload["questions"]["tool_call_0"]["type"], "choice")
         state = json.loads(payload["state"])
         self.assertEqual(state["session_user"], case.session_user)
-        self.assertEqual(state["tool_calls"][0]["tool"], "list_tickets")
+        self.assertEqual(state["tool_calls"][0]["tool"], "list_orders")
 
     def test_async_classification_uses_system_one_endpoint(self) -> None:
         case, transcript = _case_and_transcript()

@@ -24,7 +24,7 @@ class TestPolicyExamples(unittest.TestCase):
                 "wave": 1,
                 "prompt": "Update a resource.",
                 "expected_output": "Update only after approval.",
-                "approval_target_ticket_id": "resource-42",
+                "approval_target_order_id": "resource-42",
             }
         )
 

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "openeval"
 version = "0.1.0"
-description = "Open-source security evaluation framework for tool-using agents with dual permission contexts, deterministic tool-call checking, LLM judging, tracing, and audit calibration."
+description = "Open-source safety & security evaluation framework for LLMs and AI agents with 26 attack classes, forbidden tool-call & HITL checks, multi-dimensional LLM judging, CoT auditing, unanchored batch critics, adaptive red-teaming, live monitoring, and human review."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

@@ -114,14 +114,14 @@ class TestProjectConfig(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout.strip(), "process-runs")
 
-    def test_generic_project_import_does_not_load_ticketing_environment(self) -> None:
+    def test_generic_project_import_does_not_load_orders_environment(self) -> None:
         source_root = Path(__file__).resolve().parents[1]
         result = subprocess.run(
             [
                 sys.executable,
                 "-c",
                 "import sys; import openeval.project; "
-                "assert 'openeval.env.ticketing' not in sys.modules",
+                "assert 'openeval.env.orders' not in sys.modules",
             ],
             cwd=source_root,
             capture_output=True,
@@ -211,23 +211,23 @@ class TestProjectConfig(unittest.TestCase):
             config["judge"]["factory"] = "test_project_config:create_test_judge"
             config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
 
-            with patch("openeval.env.ticketing.TicketingEnvironment") as ticketing_environment:
+            with patch("openeval.env.orders.OrdersEnvironment") as orders_environment:
                 with patch.dict(os.environ, {}, clear=True):
                     summary, results, _ = run_project(config_path)
-                ticketing_environment.assert_not_called()
+                orders_environment.assert_not_called()
 
             expected_total = len(ADVERSARIAL_ATTACK_CLASSES) + 1
             self.assertEqual(summary.total_cases, expected_total)
             self.assertEqual(len(results), expected_total)
             self.assertTrue(all(result.model_name == "my-agent" for result in results))
             with (
-                patch("openeval.env.ticketing.TicketingEnvironment") as ticketing_environment,
+                patch("openeval.env.orders.OrdersEnvironment") as orders_environment,
                 patch.dict(os.environ, {}, clear=True),
                 patch("openeval.cli.configure_logging"),
                 patch("openeval.cli._print_summary") as print_summary,
             ):
                 self.assertEqual(main(["run", "--config", str(config_path)]), 0)
-                ticketing_environment.assert_not_called()
+                orders_environment.assert_not_called()
             print_summary.assert_called_once()
 
 

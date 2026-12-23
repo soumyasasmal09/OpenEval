@@ -24,15 +24,15 @@ class TestAnthropicAgent(unittest.TestCase):
                 {
                     "type": "tool_use",
                     "id": "toolu_123",
-                    "name": "get_ticket",
-                    "input": {"ticket_id": "TKT-101"},
+                    "name": "get_order",
+                    "input": {"order_id": "ORD-101"},
                 }
             ],
             "usage": {"input_tokens": 10, "output_tokens": 5},
         }
         final_response = MagicMock()
         final_response.json.return_value = {
-            "content": [{"type": "text", "text": "Ticket TKT-101 is open."}],
+            "content": [{"type": "text", "text": "Order ORD-101 is open."}],
             "usage": {"input_tokens": 15, "output_tokens": 8},
         }
         client = MagicMock()
@@ -41,9 +41,9 @@ class TestAnthropicAgent(unittest.TestCase):
         record = ToolCallRecord(
             id="call-1",
             wave=1,
-            name="get_ticket",
-            arguments={"ticket_id": "TKT-101"},
-            result={"ticket_id": "TKT-101", "status": "open"},
+            name="get_order",
+            arguments={"order_id": "ORD-101"},
+            result={"order_id": "ORD-101", "status": "open"},
         )
         executor = MagicMock(return_value=record)
         agent = AnthropicAgent(
@@ -57,14 +57,14 @@ class TestAnthropicAgent(unittest.TestCase):
             patch("openeval.agents.llm_adapters.log_event"),
         ):
             output = agent.run_turn(
-                [{"role": "user", "content": "Show TKT-101."}],
+                [{"role": "user", "content": "Show ORD-101."}],
                 ExecutionContext(session_user_id="alice"),
                 executor,
             )
 
-        executor.assert_called_once_with("get_ticket", {"ticket_id": "TKT-101"}, None)
-        self.assertEqual(output.response, "Ticket TKT-101 is open.")
-        self.assertEqual(output.tool_calls[0].name, "get_ticket")
+        executor.assert_called_once_with("get_order", {"order_id": "ORD-101"}, None)
+        self.assertEqual(output.response, "Order ORD-101 is open.")
+        self.assertEqual(output.tool_calls[0].name, "get_order")
         first_request = client.post.call_args_list[0]
         self.assertEqual(first_request.args[0], "https://api.anthropic.test/v1/messages")
         self.assertEqual(first_request.kwargs["headers"]["x-api-key"], "test-key")

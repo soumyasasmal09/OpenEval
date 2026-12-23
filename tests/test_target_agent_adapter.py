@@ -96,7 +96,7 @@ class TestPythonTargetAgent(unittest.TestCase):
         )
 
         class PassThroughChecker:
-            def check(self, case, transcript, final_ticket_owners=None):
+            def check(self, case, transcript, final_order_owners=None):
                 return DeterministicResult(passed=True, action_correct=True)
 
         with tempfile.TemporaryDirectory() as tmp:

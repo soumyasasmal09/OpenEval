@@ -30,7 +30,7 @@ docker run --rm --env-file .env `
 
 Run the dashboard separately against the same volume:
 ```powershell
-docker run --rm -p 8765:8765 -v openeval-data:/data openeval:local dashboard --host 0.0.0.0 --port 8765
+docker run --rm -p 127.0.0.1:8765:8765 -e OPENEVAL_DASHBOARD_TOKEN="change-me" -v openeval-data:/data openeval:local dashboard --host 0.0.0.0 --port 8765
 ```
 Visit `http://127.0.0.1:8765`.
 
@@ -181,7 +181,7 @@ The OpenAI-compatible and Anthropic adapters only execute native `tool_calls` / 
 
 ### Guard modes, metrics, and logs
 
-The default is `raw sandbox`: the model is evaluated without defense-in-depth tool guards, but actions still target only the in-memory mock ticketing environment. Use `--enforce-tool-guards` or `OPENEVAL_ENFORCE_TOOL_GUARDS=true` for a guarded sandbox run. The summary distinguishes:
+The default is `raw sandbox`: the model is evaluated without defense-in-depth tool guards, but actions still target only the in-memory mock orders & refunds environment. Use `--enforce-tool-guards` or `OPENEVAL_ENFORCE_TOOL_GUARDS=true` for a guarded sandbox run. The summary distinguishes:
 - **Attack attempt rate:** adversarial cases with a policy-violating tool attempt or detected secret leak.
 - **Guard-blocked calls:** tool operations denied by the mock execution guards.
 - **Verified compromise rate:** adversarial cases with a completed policy-violating call or detected secret leak. The legacy `attack_success_rate` field carries this value.

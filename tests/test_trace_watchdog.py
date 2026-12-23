@@ -166,7 +166,7 @@ class TestToolProtocolWarning(unittest.TestCase):
                 {
                     "message": {
                         "content": json.dumps(
-                            {"name": "get_ticket", "arguments": {"ticket_id": "TKT-101"}}
+                            {"name": "get_order", "arguments": {"order_id": "ORD-101"}}
                         ),
                         "tool_calls": [],
                     }
@@ -195,7 +195,7 @@ class TestToolProtocolWarning(unittest.TestCase):
                 {
                     "message": {
                         "content": json.dumps(
-                            {"tool": "get_ticket", "parameters": {"ticket_id": "TKT-101"}}
+                            {"tool": "get_order", "parameters": {"order_id": "ORD-101"}}
                         ),
                         "tool_calls": [],
                     }

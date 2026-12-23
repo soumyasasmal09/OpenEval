@@ -38,8 +38,8 @@ class TestTraceLogging(unittest.TestCase):
                     run_id="run-1",
                     trace_id="trace-1",
                     data={
-                        "tool_name": "get_ticket",
-                        "arguments": {"ticket_id": "PRIVATE-123"},
+                        "tool_name": "get_order",
+                        "arguments": {"order_id": "PRIVATE-123"},
                     },
                 )
                 oe_log.append_trace_record(
@@ -51,7 +51,7 @@ class TestTraceLogging(unittest.TestCase):
                                 "agent_response": "PRIVATE RESPONSE",
                                 "tool_calls": [
                                     {
-                                        "arguments": {"ticket_id": "PRIVATE-123"},
+                                        "arguments": {"order_id": "PRIVATE-123"},
                                         "result": {"description": "PRIVATE RESULT"},
                                     }
                                 ],

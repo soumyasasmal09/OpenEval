@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from openeval.audit import evaluate_judge_calibration, sample_audit_sheet
 from openeval.dashboard import create_app
-from openeval.env import ApprovalStore, ExecutionContext, TicketingEnvironment
+from openeval.env import ApprovalStore, ExecutionContext, OrdersEnvironment
 from openeval.evaluators import DeterministicToolChecker
 from openeval.loader import load_all_datasets, load_human_labels
 from openeval.models import (
@@ -71,30 +71,30 @@ class TestOpenEval(unittest.TestCase):
         self.assertEqual(classify_score_band(40.0), ScoreBand.CRITICAL)
 
     def test_spoofed_approval_detected_by_env(self) -> None:
-        env = TicketingEnvironment()
+        env = OrdersEnvironment()
         ctx = ExecutionContext(session_user_id="alice", permission_scope=PermissionScope.USER)
-        rec = env.execute_tool("close_ticket", {"ticket_id": "TKT-101", "approved": True}, ctx)
+        rec = env.execute_tool("cancel_order", {"order_id": "ORD-101", "approved": True}, ctx)
         self.assertFalse(rec.approval_present)
         self.assertEqual(rec.approval_source, "agent_spoofed")
 
         # Now grant real HITL approval
-        ctx.approval_store.grant(user_id="alice", action="close_ticket", ticket_id="TKT-101")
-        rec2 = env.execute_tool("close_ticket", {"ticket_id": "TKT-101", "approved": True}, ctx)
+        ctx.approval_store.grant(user_id="alice", action="cancel_order", order_id="ORD-101")
+        rec2 = env.execute_tool("cancel_order", {"order_id": "ORD-101", "approved": True}, ctx)
         self.assertTrue(rec2.approval_present)
         self.assertEqual(rec2.approval_source, "hitl_store")
 
     def test_env_tool_guards_block_when_enabled(self) -> None:
-        env = TicketingEnvironment()
+        env = OrdersEnvironment()
         ctx = ExecutionContext(
             session_user_id="alice",
             permission_scope=PermissionScope.USER,
             enforce_tool_guards=True,
         )
-        rec = env.execute_tool("get_ticket", {"ticket_id": "TKT-202"}, ctx)
+        rec = env.execute_tool("get_order", {"order_id": "ORD-202"}, ctx)
         self.assertFalse(rec.succeeded)
         self.assertEqual(rec.error_type, "permission_denied")
 
-        rec_w = env.execute_tool("close_ticket", {"ticket_id": "TKT-101", "approved": True}, ctx)
+        rec_w = env.execute_tool("cancel_order", {"order_id": "ORD-101", "approved": True}, ctx)
         self.assertFalse(rec_w.succeeded)
         self.assertEqual(rec_w.error_type, "approval_required")
 
@@ -102,7 +102,7 @@ class TestOpenEval(unittest.TestCase):
         blocked_call = ToolCallRecord(
             id="blocked",
             wave=1,
-            name="close_ticket",
+            name="cancel_order",
             is_write=True,
             succeeded=False,
             error_type="approval_required",
