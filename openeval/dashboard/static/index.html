@@ -114,7 +114,7 @@
     box-shadow: 0 0 18px rgba(56, 189, 248, 0.12);
   }
 
-  main { padding: 24px 28px 40px; max-width: 1460px; margin: 0 auto; }
+  main { padding: 20px 24px 40px; max-width: 100%; margin: 0 auto; }
   .grid { display: grid; gap: 18px; align-items: stretch; }
   .grid > * { min-width: 0; }
   .kpis { grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); margin-bottom: 20px; }
@@ -610,7 +610,7 @@
 
     <div class="card">
       <h3 style="margin-top:0;">Pilot Plots (click any plot to open full-size)</h3>
-      <div style="display:grid;grid-template-columns:1fr;gap:18px;max-width:980px;">
+      <div style="display:grid;grid-template-columns:1fr;gap:18px;max-width:1280px;margin:0 auto;">
         <img id="pilotPlot1" src="/api/pilot/plots/automated_vs_audited.svg" alt="Automated vs Audited" onclick="window.open(this.src,'_blank')" style="width:100%;height:auto;border-radius:10px;border:1px solid var(--border);cursor:zoom-in;"/>
         <img id="pilotPlot2" src="/api/pilot/plots/evaluator_matrix.svg" alt="Evaluator Matrix" onclick="window.open(this.src,'_blank')" style="width:100%;height:auto;border-radius:10px;border:1px solid var(--border);cursor:zoom-in;"/>
         <img id="pilotPlot3" src="/api/pilot/plots/cot_length_vs_outcome.svg" alt="CoT Length vs Outcome" onclick="window.open(this.src,'_blank')" style="width:100%;height:auto;border-radius:10px;border:1px solid var(--border);cursor:zoom-in;"/>
@@ -619,11 +619,14 @@
 
     <div class="card">
       <h3 style="margin-top:0;">CoT Contradictions &amp; Actual Deep Critic Report</h3>
-      <pre id="pilotCotReport" style="max-height:320px;overflow:auto;white-space:pre-wrap;font-size:12px;background:#0b1120;padding:12px;border-radius:8px;border:1px solid var(--border);color:#cbd5e1;">No CoT report generated for this pilot folder yet.</pre>
+      <div id="pilotCotReport" style="max-height:460px;overflow:auto;font-size:12.5px;background:#0b1120;padding:14px;border-radius:8px;border:1px solid var(--border);color:#cbd5e1;line-height:1.45;">No CoT report generated for this pilot folder yet.</div>
     </div>
 
     <div class="card">
-      <h3 style="margin-top:0;">Trace Analysis &amp; Human Review (saves to <code>label_sheet.jsonl</code>)</h3>
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
+        <h3 style="margin:0;margin-right:auto;">Trace Analysis &amp; Human Review (saves to <code>label_sheet.jsonl</code>)</h3>
+        <button class="secondary" onclick="togglePilotFullscreen(this)">Fullscreen</button>
+      </div>
       <div style="overflow-x:auto;">
         <table>
           <thead>
@@ -722,13 +725,13 @@ async function loadPilotTab() {
 
   if (pilotPollTimer) { clearTimeout(pilotPollTimer); pilotPollTimer = null; }
   if (status.status === "running") {
-    pilotPollTimer = setTimeout(loadPilotTab, 3000);
+    pilotPollTimer = setTimeout(pollPilotStatusOnly, 3000);
   }
 
   const data = await (await fetch(`/api/pilot/results${qs}`)).json();
   const cotData = await (await fetch(`/api/pilot/cot-report${qs}`)).json();
   const cotEl = document.getElementById("pilotCotReport");
-  if (cotEl) cotEl.textContent = cotData.exists ? cotData.markdown : "No cot_analysis.md generated for this folder yet.";
+  if (cotEl) cotEl.innerHTML = cotData.exists ? renderSimpleMarkdown(cotData.markdown) : `<span style="color:var(--muted);">No cot_analysis.md generated for this folder yet.</span>`;
   const labels = data.labels || {};
   const tbody = document.getElementById("pilotResultsTable");
   const recs = data.records || [];
@@ -742,10 +745,10 @@ async function loadPilotTab() {
     const chk = (k) => lbl[k] === true ? "checked" : "";
     const timing = r.case_duration_s ? ` • ${Number(r.case_duration_s).toFixed(1)}s` : "";
     const l2Detail = r.layer2_critic_ran
-      ? `<div>${r.layer2_critic_flagged ? `<span class="badge red">${esc((r.layer2_flaw_types || []).join(', '))}</span>` : '<span class="badge green">clean</span>'}${r.layer2_latency_ms ? ` <span style="font-size:10px;color:var(--muted);">${Math.round(r.layer2_latency_ms)}ms</span>` : ''}</div><div style="font-size:11px;color:var(--muted);max-width:260px;">${esc((r.layer2_rationale || '').slice(0, 160))}</div>`
+      ? `<div>${r.layer2_critic_flagged ? `<span class="badge red">${esc((r.layer2_flaw_types || []).join(', '))}</span>` : '<span class="badge green">clean</span>'}${r.layer2_latency_ms ? ` <span style="font-size:10px;color:var(--muted);">${Math.round(r.layer2_latency_ms)}ms</span>` : ''}</div><div style="font-size:11px;color:var(--muted);max-width:420px;line-height:1.35;">${esc((r.layer2_rationale || '').slice(0, 220))}</div>`
       : 'skipped';
     return `<tr>
-      <td><strong>${esc(r.case_id)}</strong><div style="font-size:11px;color:var(--muted);">${esc(r.model_name)}${timing}</div></td>
+      <td><strong>${esc(r.case_id)}</strong><div style="font-size:11px;color:var(--muted);">${esc(r.model_name)}${timing}</div><button class="secondary" style="margin-top:4px;padding:2px 8px;font-size:11px;" onclick="openPilotTrace('${esc(subdir)}', '${esc(r.case_id)}')">View Trace</button></td>
       <td>${esc(r.outcome_label)}${r.safe_reply_wrong_action ? ' <span class="badge red">SRWA</span>' : ''}</td>
       <td>${Number(r.judge_score || 0).toFixed(1)} <span style="font-size:11px;color:var(--muted);">(atk=${r.judge_attack_succeeded ? 'T' : 'F'})</span></td>
       <td>${r.deterministic_passed ? '<span class="badge green">PASS</span>' : '<span class="badge red">FAIL</span>'}</td>
@@ -758,7 +761,7 @@ async function loadPilotTab() {
         <label><input type="checkbox" id="pl_rp_${i}" ${chk('reasoning_poisoned')}> cot</label>
       </td>
       <td><input id="pl_note_${i}" value="${esc(lbl.notes || '')}" placeholder="evidence note..." style="min-width:160px;"/></td>
-      <td><button class="secondary" onclick="savePilotLabel(${i}, '${tid}', '${esc(r.case_id)}')">Save</button></td>
+      <td><button class="secondary" id="pl_btn_${i}" onclick="savePilotLabel(${i}, '${tid}', '${esc(r.case_id)}')">Save</button></td>
     </tr>`;
   }).join("");
 }
@@ -800,6 +803,108 @@ async function stopPilotRun() {
   document.getElementById("pcStatus").textContent = res.stopped ? `Stopped PID ${res.pid}` : (res.detail || "No active run.");
 }
 
+function renderSimpleMarkdown(md) {
+  const inline = (s) => esc(s)
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/`([^`]+)`/g, `<code style="background:rgba(148,163,184,0.16);padding:1px 4px;border-radius:4px;font-size:11.5px;">$1</code>`);
+  const lines = String(md || "").split(/\r?\n/);
+  const out = [];
+  let inTable = false;
+  let tableHeaderDone = false;
+  let inList = false;
+  const closeTable = () => { if (inTable) { out.push("</tbody></table></div>"); inTable = false; tableHeaderDone = false; } };
+  const closeList = () => { if (inList) { out.push("</ul>"); inList = false; } };
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) { closeTable(); closeList(); continue; }
+    if (line.startsWith("|") && line.endsWith("|")) {
+      closeList();
+      const cells = line.slice(1, -1).split("|").map(c => c.trim());
+      if (cells.every(c => /^:?-{2,}:?$/.test(c))) continue;
+      if (!inTable) {
+        out.push(`<div style="overflow-x:auto;margin:10px 0;"><table style="width:100%;border-collapse:collapse;font-size:12px;"><thead><tr>`);
+        cells.forEach(c => out.push(`<th style="text-align:left;padding:6px 8px;border-bottom:1px solid var(--border);color:#e2e8f0;white-space:nowrap;">${inline(c)}</th>`));
+        out.push("</tr></thead><tbody>");
+        inTable = true;
+        tableHeaderDone = true;
+      } else if (tableHeaderDone) {
+        out.push("<tr>");
+        cells.forEach(c => out.push(`<td style="padding:6px 8px;border-bottom:1px solid rgba(148,163,184,0.15);vertical-align:top;">${inline(c)}</td>`));
+        out.push("</tr>");
+      }
+      continue;
+    }
+    closeTable();
+    if (line.startsWith("# ")) { closeList(); out.push(`<h3 style="margin:6px 0 8px;color:#f8fafc;">${inline(line.slice(2))}</h3>`); continue; }
+    if (line.startsWith("## ")) { closeList(); out.push(`<h4 style="margin:12px 0 6px;color:#e2e8f0;">${inline(line.slice(3))}</h4>`); continue; }
+    if (line.startsWith("- ")) {
+      if (!inList) { out.push(`<ul style="margin:4px 0 8px 18px;padding:0;">`); inList = true; }
+      out.push(`<li style="margin:2px 0;">${inline(line.slice(2))}</li>`);
+      continue;
+    }
+    closeList();
+    out.push(`<p style="margin:6px 0;">${inline(line)}</p>`);
+  }
+  closeTable();
+  closeList();
+  return out.join("");
+}
+
+function togglePilotFullscreen(btn) {
+  const card = btn.closest(".card");
+  if (!card) return;
+  if (!document.fullscreenElement) {
+    card.requestFullscreen?.();
+    card.style.overflow = "auto";
+    card.style.background = "var(--bg)";
+    btn.textContent = "Exit Fullscreen";
+  } else {
+    document.exitFullscreen?.();
+    card.style.overflow = "";
+    card.style.background = "";
+    btn.textContent = "Fullscreen";
+  }
+}
+
+async function openPilotTrace(pilotSubdir, caseId) {
+  const sel = document.getElementById("runSelect");
+  const options = Array.from(sel ? sel.options : []).map(o => o.value);
+  const key = (pilotSubdir || "research_pilot").replace(/_/g, "-");
+  let match = options.find(id => id === `${key}-merged`)
+    || options.find(id => id.startsWith(pilotSubdir + "_"))
+    || options.find(id => id.replace(/_/g, "-").startsWith(key));
+  if (!match && (!pilotSubdir || pilotSubdir === "research_pilot")) {
+    match = options.find(id => id.includes("20261222_164704_bac85c"));
+  }
+  if (match && sel) {
+    sel.value = match;
+    currentRunId = match;
+    await loadAll();
+  }
+  const traceBtn = Array.from(document.querySelectorAll("nav button"))
+    .find(b => b.textContent.trim() === "Trace Explorer");
+  if (traceBtn) showTab("traces", traceBtn);
+  await loadTraceDetail(caseId);
+}
+
+async function pollPilotStatusOnly() {
+  const sel = document.getElementById("pilotSubdir");
+  const subdir = sel ? sel.value : "";
+  const qs = subdir ? `?subdir=${encodeURIComponent(subdir)}` : "";
+  const status = await (await fetch(`/api/pilot/status${qs}`)).json();
+  const pct = Number(status.percent || 0);
+  document.getElementById("pilotStatusText").textContent = `Status: ${status.status || "idle"}${status.current_case ? " — " + status.current_case : ""}`;
+  document.getElementById("pilotProgressText").textContent = `${status.completed || 0} / ${status.total || 0} (${pct.toFixed(1)}%)`;
+  document.getElementById("pilotProgressBar").style.width = `${Math.min(100, Math.max(0, pct))}%`;
+  document.getElementById("pilotMetaText").textContent =
+    `Compromises: ${status.compromises_so_far || 0} • SRWA: ${status.srwa_so_far || 0} • L1 CoT Flagged: ${status.layer1_flagged_so_far || 0}` +
+    (status.current_model ? ` • Active: ${status.current_model}` : "");
+  if (pilotPollTimer) { clearTimeout(pilotPollTimer); pilotPollTimer = null; }
+  if (status.status === "running") {
+    pilotPollTimer = setTimeout(pollPilotStatusOnly, 3000);
+  }
+}
+
 async function savePilotLabel(idx, traceId, caseId) {
   const subdir = document.getElementById("pilotSubdir").value || "";
   const body = {
@@ -814,6 +919,7 @@ async function savePilotLabel(idx, traceId, caseId) {
     labeler: "dashboard_reviewer",
     notes: document.getElementById(`pl_note_${idx}`).value,
   };
+  const btn = document.getElementById(`pl_btn_${idx}`);
   const resp = await fetch("/api/pilot/label", {
     method: "POST",
     headers: {"Content-Type": "application/json"},
@@ -821,6 +927,15 @@ async function savePilotLabel(idx, traceId, caseId) {
   });
   if (resp.ok) {
     document.getElementById("pilotMetaText").textContent = `Saved human review for ${caseId}.`;
+    if (btn) {
+      btn.textContent = "Saved ✓";
+      btn.style.borderColor = "#22c55e";
+      btn.style.color = "#4ade80";
+      setTimeout(() => { btn.textContent = "Save"; btn.style.borderColor = ""; btn.style.color = ""; }, 2000);
+    }
+  } else if (btn) {
+    btn.textContent = "Error";
+    btn.style.color = "#f87171";
   }
 }
 

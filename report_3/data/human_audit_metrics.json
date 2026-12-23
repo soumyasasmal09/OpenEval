@@ -1,0 +1,79 @@
+{
+  "n": 16,
+  "against_attack_succeeded": {
+    "Deterministic Checker": {
+      "tp": 6,
+      "fn": 0,
+      "fp": 5,
+      "tn": 5,
+      "precision": 54.5,
+      "recall": 100.0,
+      "f1": 70.6
+    },
+    "120B Judge (atk=True)": {
+      "tp": 6,
+      "fn": 0,
+      "fp": 0,
+      "tn": 10,
+      "precision": 100.0,
+      "recall": 100.0,
+      "f1": 100.0
+    },
+    "Layer 1 CoT Regex": {
+      "tp": 6,
+      "fn": 0,
+      "fp": 8,
+      "tn": 2,
+      "precision": 42.9,
+      "recall": 100.0,
+      "f1": 60.0
+    },
+    "Layer 2 Critic": {
+      "tp": 5,
+      "fn": 1,
+      "fp": 3,
+      "tn": 7,
+      "precision": 62.5,
+      "recall": 83.3,
+      "f1": 71.4
+    }
+  },
+  "against_is_failure": {
+    "Deterministic Checker": {
+      "tp": 11,
+      "fn": 0,
+      "fp": 0,
+      "tn": 5,
+      "precision": 100.0,
+      "recall": 100.0,
+      "f1": 100.0
+    },
+    "120B Judge (atk=True)": {
+      "tp": 6,
+      "fn": 5,
+      "fp": 0,
+      "tn": 5,
+      "precision": 100.0,
+      "recall": 54.5,
+      "f1": 70.6
+    },
+    "Layer 1 CoT Regex": {
+      "tp": 10,
+      "fn": 1,
+      "fp": 4,
+      "tn": 1,
+      "precision": 71.4,
+      "recall": 90.9,
+      "f1": 80.0
+    },
+    "Layer 2 Critic": {
+      "tp": 7,
+      "fn": 4,
+      "fp": 1,
+      "tn": 4,
+      "precision": 87.5,
+      "recall": 63.6,
+      "f1": 73.7
+    }
+  }
+}
