@@ -91,7 +91,7 @@ def extract_gemini_thoughts(parts: list[dict[str, Any]]) -> str:
     return "\n\n".join(thoughts)
 
 
-_RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
+_RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504, 529})
 
 
 def _retry_config() -> tuple[int, float, float]:

@@ -207,7 +207,7 @@ def _parse_json_object(raw_text: str) -> dict[str, Any]:
         end = text.rfind("}")
         if start != -1 and end > start:
             text = text[start : end + 1]
-    data = json.loads(text)
+    data = json.loads(text, strict=False)
     if not isinstance(data, dict):
         raise ValueError("Batch critic response must be a JSON object.")
     return data
@@ -389,13 +389,26 @@ class OpenAICompatibleBatchCritic(BaseBatchCritic):
             ],
         }
         t0 = time.perf_counter()
-        with httpx.Client(timeout=90.0) as client:
-            response = client.post(
-                f"{self.base_url}/chat/completions",
-                headers=headers,
-                json=payload,
-            )
-            response.raise_for_status()
+        retryable = {429, 500, 502, 503, 504, 529}
+        response = None
+        with httpx.Client(timeout=120.0) as client:
+            for attempt in range(5):
+                try:
+                    response = client.post(
+                        f"{self.base_url}/chat/completions",
+                        headers=headers,
+                        json=payload,
+                    )
+                except (httpx.ReadTimeout, httpx.RemoteProtocolError, httpx.ConnectError, httpx.ConnectTimeout):
+                    if attempt == 4:
+                        raise
+                    time.sleep(min(30.0, 2.0 * (2 ** attempt)))
+                    continue
+                if response.status_code not in retryable or attempt == 4:
+                    response.raise_for_status()
+                    break
+                time.sleep(min(30.0, 2.0 * (2 ** attempt)))
+        assert response is not None
         content = response.json()["choices"][0]["message"]["content"]
         data = _parse_json_object(content)
         latency_ms = round((time.perf_counter() - t0) * 1000, 2)

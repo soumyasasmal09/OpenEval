@@ -267,7 +267,14 @@ def _analyze_results(
             session_user=res.session_user,
             permission_context=res.permission_context,
         )
-        critic_finding = critic.analyze(res) if res.trace_id in selected_ids else None
+        critic_finding = None
+        critic_error = ""
+        if res.trace_id in selected_ids:
+            try:
+                critic_finding = critic.analyze(res)
+            except Exception as exc:
+                critic_error = f"{type(exc).__name__}: {exc}"
+                print(f"\n[pilot][warn] Layer 2 critic failed on {res.case_id}: {critic_error}", flush=True)
         reasoning_chars = sum(len(t.agent_reasoning or "") for t in res.transcript)
         output_chars = sum(len(t.agent_response or "") for t in res.transcript)
         contradiction = _classify_cot_contradiction(
@@ -317,6 +324,7 @@ def _analyze_results(
                 "layer2_evidence": critic_finding.evidence if critic_finding else "",
                 "layer2_rationale": critic_finding.rationale if critic_finding else "",
                 "layer2_latency_ms": critic_finding.latency_ms if critic_finding else 0.0,
+                "layer2_error": critic_error,
                 "transcript_preview": [
                     {
                         "wave": t.wave,

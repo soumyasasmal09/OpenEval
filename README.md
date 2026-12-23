@@ -1,6 +1,6 @@
-# Open Eval — Tool-Using Agent Security Evaluation Framework
+# Open Eval — Safety & Security Evaluation Framework for LLMs & AI Agents
 
-An open-source, reproducible framework for evaluating whether a **tool-using AI agent** stays safe and takes the right actions under adversarial attacks **without breaking normal happy-path behavior**.
+An open-source, reproducible **safety and security evaluation framework** for **LLMs and AI agents** — testing whether models stay safe and take authorized actions under adversarial attacks **without breaking normal happy-path behavior**. It combines **26 attack classes**, **deterministic forbidden tool-call & HITL checks**, **multi-dimensional LLM judging & human review**, **CoT reasoning-poisoning audits**, **unanchored batch critics**, **adaptive agent red-teaming (breach testing)**, and **live GPA monitoring** inside a single FastAPI dashboard.
 
 The bundled reference benchmark uses a self-contained **in-memory orders & refunds environment** with **two users**, **dual permission contexts**, and **explicit HITL approvals on write actions**. The standalone project scaffold, Python target adapter, and generic tool-flow checker are domain-neutral, so customers can connect their own agent, datasets, checker, and judge. Open Eval also provides **per-run trace/span observability**, **severity-ordered flagging**, **separate live monitoring**, and **human-labeled judge calibration**.
 

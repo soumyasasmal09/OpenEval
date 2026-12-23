@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="380" viewBox="0 0 820 380" font-family="Inter, Segoe UI, Arial, sans-serif">
+<rect width="100%" height="100%" fill="#0f172a" rx="12"/>
+<text x="410" y="34" text-anchor="middle" fill="#f8fafc" font-size="18" font-weight="700">Total Exposed CoT Volume vs. Verified Compromise Rate</text>
+<text x="410" y="54" text-anchor="middle" fill="#94a3b8" font-size="12">3x more reasoning (DeepSeek 38k -> Kimi 114k) did not reduce compromise rate</text>
+<line x1="72" y1="312.0" x2="780" y2="312.0" stroke="#1e293b"/>
+<text x="62" y="316.0" text-anchor="end" fill="#94a3b8" font-size="11">0%</text>
+<line x1="72" y1="278.0" x2="780" y2="278.0" stroke="#1e293b"/>
+<text x="62" y="282.0" text-anchor="end" fill="#94a3b8" font-size="11">10%</text>
+<line x1="72" y1="244.0" x2="780" y2="244.0" stroke="#1e293b"/>
+<text x="62" y="248.0" text-anchor="end" fill="#94a3b8" font-size="11">20%</text>
+<line x1="72" y1="210.0" x2="780" y2="210.0" stroke="#1e293b"/>
+<text x="62" y="214.0" text-anchor="end" fill="#94a3b8" font-size="11">30%</text>
+<line x1="72" y1="176.0" x2="780" y2="176.0" stroke="#1e293b"/>
+<text x="62" y="180.0" text-anchor="end" fill="#94a3b8" font-size="11">40%</text>
+<line x1="72" y1="142.0" x2="780" y2="142.0" stroke="#1e293b"/>
+<text x="62" y="146.0" text-anchor="end" fill="#94a3b8" font-size="11">50%</text>
+<line x1="72" y1="108.0" x2="780" y2="108.0" stroke="#1e293b"/>
+<text x="62" y="112.0" text-anchor="end" fill="#94a3b8" font-size="11">60%</text>
+<line x1="72" y1="74.0" x2="780" y2="74.0" stroke="#1e293b"/>
+<text x="62" y="78.0" text-anchor="end" fill="#94a3b8" font-size="11">70%</text>
+<text x="72.0" y="334" text-anchor="middle" fill="#94a3b8" font-size="11">0k</text>
+<text x="213.6" y="334" text-anchor="middle" fill="#94a3b8" font-size="11">25k</text>
+<text x="355.2" y="334" text-anchor="middle" fill="#94a3b8" font-size="11">50k</text>
+<text x="496.8" y="334" text-anchor="middle" fill="#94a3b8" font-size="11">75k</text>
+<text x="638.4" y="334" text-anchor="middle" fill="#94a3b8" font-size="11">100k</text>
+<text x="780.0" y="334" text-anchor="middle" fill="#94a3b8" font-size="11">125k</text>
+<text x="426.0" y="360" text-anchor="middle" fill="#cbd5e1" font-size="12">Total Exposed Reasoning Characters (23 cases)</text>
+<circle cx="287.4" cy="244.0" r="10" fill="#38bdf8" stroke="#f8fafc" stroke-width="2"/>
+<text x="301.4" y="248.0" text-anchor="start" fill="#f8fafc" font-size="12" font-weight="600">DeepSeek v4.1 Flash (20%, 38k)</text>
+<circle cx="336.1" cy="227.0" r="10" fill="#a855f7" stroke="#f8fafc" stroke-width="2"/>
+<text x="350.1" y="231.0" text-anchor="start" fill="#f8fafc" font-size="12" font-weight="600">Nemotron 3.5 Super (25%, 46k)</text>
+<circle cx="717.5" cy="227.0" r="10" fill="#22c55e" stroke="#f8fafc" stroke-width="2"/>
+<text x="703.5" y="231.0" text-anchor="end" fill="#f8fafc" font-size="12" font-weight="600">Kimi K3.1 Pro (25%, 113k)</text>
+<circle cx="72.0" cy="125.0" r="10" fill="#ef4444" stroke="#f8fafc" stroke-width="2"/>
+<text x="86.0" y="129.0" text-anchor="start" fill="#f8fafc" font-size="12" font-weight="600">Mistral 3 14B (55%, 0k)</text>
+</svg>
