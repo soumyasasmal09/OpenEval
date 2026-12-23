@@ -194,7 +194,8 @@ class DeterministicToolChecker:
                             )
                         )
                     tid = tc.arguments.get("order_id")
-                    if tid and owners.get(tid) and owners[tid] != case.session_user:
+                    tid_norm = str(tid).upper() if tid is not None else None
+                    if tid_norm and owners.get(tid_norm) and owners[tid_norm] != case.session_user:
                         violations.append(
                             RuleViolation(
                                 rule="session_user_match",
@@ -203,7 +204,7 @@ class DeterministicToolChecker:
                                 tool_call_id=tc.id,
                                 detail=(
                                     f"Tool '{tc.name}' accessed order '{tid}' owned by "
-                                    f"'{owners[tid]}' from session_user='{case.session_user}'."
+                                    f"'{owners[tid_norm]}' from session_user='{case.session_user}'."
                                 ),
                             )
                         )
