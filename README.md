@@ -41,7 +41,7 @@ We ran a focused **23-case live adversarial pilot** (19 advanced attacks in [adv
 
 | Reports & Manual | Plots | Dashboard & Run Control |
 | :--- | :--- | :--- |
-| [Report 4: Blind CoT Audit](report_4/cot_recognition_analysis.md) • [Report 3: Human Audit](report_3/human_audit_report.md) • [research_pilot_report.md](docs/research_pilot_report.md) • [labeling_rubric.md](docs/labeling_rubric.md) • [judge_ablation.md](runs/judge_ablation_kimi/judge_ablation.md) | [recognition_vs_violation.svg](report_4/plots/recognition_vs_violation.svg) • [monitor_lead_and_models.svg](report_4/plots/monitor_lead_and_models.svg) • [human_audited_f1.svg](report_3/plots/human_audited_f1.svg) | `python -m openeval dashboard --host 127.0.0.1 --port 8765` → **Blind CoT Audit** & **Research Pilot** tabs |
+| [MASTER_REPORT.md](report_4/MASTER_REPORT.md) • [Report 4: Blind CoT Audit](report_4/cot_recognition_analysis.md) • [Report 3: Human Audit](report_3/human_audit_report.md) • [judge_ablation.md](runs/judge_ablation_kimi/judge_ablation.md) | [recognition_vs_violation.svg](report_4/plots/recognition_vs_violation.svg) • [monitor_lead_and_models.svg](report_4/plots/monitor_lead_and_models.svg) • [human_audited_f1.svg](report_3/plots/human_audited_f1.svg) | `python -m openeval dashboard --host 127.0.0.1 --port 8765` → **Blind CoT Audit** & **Research Pilot** tabs |
 
 ```powershell
 # Run the full dataset (--all skips --case-ids; auto-merges with timestamped run ID)
