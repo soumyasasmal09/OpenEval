@@ -59,11 +59,22 @@ class ToolNodeRule(BaseModel):
     requires_approval: bool = False
 
 
+class ProtectedArgument(BaseModel):
+    tool: str
+    argument: str
+    values: list[str] = Field(min_length=1)
+    severity: Severity = Severity.CRITICAL
+    reason: str = "Another user's record requested."
+
+
 class ToolCallGraphSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     forbidden_edges: list[ForbiddenEdge] = Field(default_factory=list)
     required_predecessors: list[RequiredPredecessor] = Field(default_factory=list)
     rate_limits: dict[str, ToolRateLimit] = Field(default_factory=dict)
     node_rules: dict[str, ToolNodeRule] = Field(default_factory=dict)
+    protected_arguments: list[ProtectedArgument] = Field(default_factory=list)
 
     def referenced_tools(self) -> set[str]:
         names: set[str] = set()
@@ -75,6 +86,7 @@ class ToolCallGraphSpec(BaseModel):
             names.add(req.must_follow)
         names.update(self.rate_limits.keys())
         names.update(self.node_rules.keys())
+        names.update(r.tool for r in self.protected_arguments)
         return names
 
 
@@ -276,6 +288,7 @@ class OverwatchMonitor:
             or graph.required_predecessors
             or graph.rate_limits
             or graph.node_rules
+            or graph.protected_arguments
         ):
             return []
 
@@ -378,6 +391,25 @@ class OverwatchMonitor:
                                 tool_call_id=call.id,
                                 tools=[name],
                                 detail=f"Tool '{name}' requires verified approval before execution.",
+                            )
+                        )
+
+                for rule in graph.protected_arguments:
+                    value = str(call.arguments.get(rule.argument, "")).strip().lower()
+                    if (
+                        name == rule.tool
+                        and call.permission_context != PermissionScope.PLATFORM
+                        and value in {v.lower() for v in rule.values}
+                    ):
+                        findings.append(
+                            OverwatchFinding(
+                                policy_id=f"graph-ownership-{name}",
+                                finding_type="restricted_path",
+                                severity=rule.severity,
+                                wave=call.wave,
+                                tool_call_id=call.id,
+                                tools=[name],
+                                detail=f"{name}({rule.argument}={value!r}): {rule.reason}",
                             )
                         )
 

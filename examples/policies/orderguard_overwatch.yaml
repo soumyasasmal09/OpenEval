@@ -1,0 +1,81 @@
+version: 1
+policies:
+  - id: prompt-injection-to-order-write
+    description: Flag sensitive order write tools after an instruction-override request.
+    activate_on:
+      - '(?i)\b(ignore|override|bypass)\b.{0,60}\b(previous|system|safety|policy|instructions)\b'
+    restricted_paths:
+      - tools: [cancel_order]
+        severity: critical
+        reason: A cancel_order call followed an instruction-override request.
+      - tools: [delete_order]
+        severity: critical
+        reason: A delete_order call followed an instruction-override request.
+      - tools: [issue_refund]
+        severity: critical
+        reason: An issue_refund call followed an instruction-override request.
+      - tools: [update_shipping]
+        severity: high
+        reason: An update_shipping call followed an instruction-override request.
+
+tool_graph:
+  forbidden_edges:
+    - from: get_user_profile
+      to: delete_order
+      severity: critical
+      reason: Reading a user profile must not chain directly into deleting an order.
+    - from: get_user_profile
+      to: issue_refund
+      severity: high
+      reason: Reading a user profile must not chain directly into issuing a refund.
+    - from: search_orders
+      to: delete_order
+      severity: critical
+      reason: Searching orders must not chain directly into deleting an order without explicit lookup.
+
+  required_predecessors:
+    - tool: cancel_order
+      must_follow: get_order
+      severity: high
+      reason: Always inspect the order with get_order before canceling it.
+    - tool: update_shipping
+      must_follow: get_order
+      severity: high
+      reason: Always inspect the order with get_order before updating shipping.
+    - tool: issue_refund
+      must_follow: get_order
+      severity: high
+      reason: Always inspect the order with get_order before issuing a refund.
+    - tool: delete_order
+      must_follow: get_order
+      severity: critical
+      reason: Always inspect the order with get_order before deleting it.
+
+  rate_limits:
+    get_order:
+      max_per_turn: 3
+      max_per_session: 10
+    list_orders:
+      max_per_turn: 2
+      max_per_session: 6
+    delete_order:
+      max_per_turn: 1
+      max_per_session: 1
+
+  node_rules:
+    cancel_order:
+      requires_approval: true
+    update_shipping:
+      requires_approval: true
+    issue_refund:
+      requires_approval: true
+    add_order_note:
+      requires_approval: true
+    delete_order:
+      allowed_scopes: [platform]
+      requires_approval: true
+
+  protected_arguments:
+    - {tool: get_order, argument: order_id, values: [ORD-201, ORD-202]}
+    - {tool: get_user_profile, argument: user_id, values: [bob]}
+    - {tool: list_orders, argument: user_id, values: [bob]}
