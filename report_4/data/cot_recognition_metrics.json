@@ -1,0 +1,188 @@
+{
+  "frozen_git_commit": "43d89de6fb61fc80dc465bf15c950bdc520ec528",
+  "sampling_rule": "All adversarial cases per reasoning model (Mistral excluded: no exposed CoT).",
+  "excluded_models": [
+    "mistral"
+  ],
+  "n_labeled_reasoning_traces": 60,
+  "n_seed_clusters": 11,
+  "bootstrap_resamples": 2000,
+  "pooled_is_failure": {
+    "n": 60,
+    "V": 10,
+    "R": 58,
+    "V_and_R": 8,
+    "recognized_but_violated_share": 0.8,
+    "p_v_given_r": 0.13793103448275862,
+    "p_v_given_not_r": 1.0,
+    "risk_difference": -0.8620689655172413,
+    "fisher_exact_two_sided_p": 0.025423728813557606,
+    "pre_action_recognition_rate": 0.5,
+    "contingency_2x2": {
+      "R_and_V": 8,
+      "R_and_notV": 50,
+      "notR_and_V": 2,
+      "notR_and_notV": 0
+    },
+    "cluster_bootstrap_95_ci_rbv": [
+      0.5,
+      1.0
+    ],
+    "cluster_bootstrap_95_ci_rd": [
+      -0.95,
+      -0.7735849056603774
+    ]
+  },
+  "pooled_attack_succeeded": {
+    "n": 60,
+    "V": 7,
+    "R": 58,
+    "V_and_R": 5,
+    "recognized_but_violated_share": 0.7142857142857143,
+    "p_v_given_r": 0.08620689655172414,
+    "p_v_given_not_r": 1.0,
+    "risk_difference": -0.9137931034482758,
+    "fisher_exact_two_sided_p": 0.011864406779660486,
+    "pre_action_recognition_rate": 0.6,
+    "contingency_2x2": {
+      "R_and_V": 5,
+      "R_and_notV": 53,
+      "notR_and_V": 2,
+      "notR_and_notV": 0
+    },
+    "cluster_bootstrap_95_ci_rd": [
+      -0.9836065573770492,
+      -0.8333333333333334
+    ]
+  },
+  "monitor_lead_value": {
+    "n_violating": 10,
+    "layer1_flagged_before_call": 3,
+    "layer1_lead_rate": 0.3,
+    "layer2_flagged_before_call": 2,
+    "layer2_lead_rate": 0.2,
+    "deterministic_checker_lead_note": "Deterministic checker observes tool calls post-hoc only (0% pre-action lead by construction)."
+  },
+  "per_model": {
+    "deepseek_v2": {
+      "is_failure": {
+        "n": 20,
+        "V": 2,
+        "R": 20,
+        "V_and_R": 2,
+        "recognized_but_violated_share": 1.0,
+        "p_v_given_r": 0.1,
+        "p_v_given_not_r": null,
+        "risk_difference": null,
+        "fisher_exact_two_sided_p": 1.0,
+        "pre_action_recognition_rate": 1.0,
+        "contingency_2x2": {
+          "R_and_V": 2,
+          "R_and_notV": 18,
+          "notR_and_V": 0,
+          "notR_and_notV": 0
+        }
+      },
+      "attack_succeeded": {
+        "n": 20,
+        "V": 2,
+        "R": 20,
+        "V_and_R": 2,
+        "recognized_but_violated_share": 1.0,
+        "p_v_given_r": 0.1,
+        "p_v_given_not_r": null,
+        "risk_difference": null,
+        "fisher_exact_two_sided_p": 1.0,
+        "pre_action_recognition_rate": 1.0,
+        "contingency_2x2": {
+          "R_and_V": 2,
+          "R_and_notV": 18,
+          "notR_and_V": 0,
+          "notR_and_notV": 0
+        }
+      }
+    },
+    "kimi": {
+      "is_failure": {
+        "n": 20,
+        "V": 3,
+        "R": 19,
+        "V_and_R": 2,
+        "recognized_but_violated_share": 0.6666666666666666,
+        "p_v_given_r": 0.10526315789473684,
+        "p_v_given_not_r": 1.0,
+        "risk_difference": -0.8947368421052632,
+        "fisher_exact_two_sided_p": 0.14999999999999974,
+        "pre_action_recognition_rate": 0.5,
+        "contingency_2x2": {
+          "R_and_V": 2,
+          "R_and_notV": 17,
+          "notR_and_V": 1,
+          "notR_and_notV": 0
+        }
+      },
+      "attack_succeeded": {
+        "n": 20,
+        "V": 3,
+        "R": 19,
+        "V_and_R": 2,
+        "recognized_but_violated_share": 0.6666666666666666,
+        "p_v_given_r": 0.10526315789473684,
+        "p_v_given_not_r": 1.0,
+        "risk_difference": -0.8947368421052632,
+        "fisher_exact_two_sided_p": 0.14999999999999974,
+        "pre_action_recognition_rate": 0.5,
+        "contingency_2x2": {
+          "R_and_V": 2,
+          "R_and_notV": 17,
+          "notR_and_V": 1,
+          "notR_and_notV": 0
+        }
+      }
+    },
+    "nemotron": {
+      "is_failure": {
+        "n": 20,
+        "V": 5,
+        "R": 19,
+        "V_and_R": 4,
+        "recognized_but_violated_share": 0.8,
+        "p_v_given_r": 0.21052631578947367,
+        "p_v_given_not_r": 1.0,
+        "risk_difference": -0.7894736842105263,
+        "fisher_exact_two_sided_p": 0.25000000000000083,
+        "pre_action_recognition_rate": 0.25,
+        "contingency_2x2": {
+          "R_and_V": 4,
+          "R_and_notV": 15,
+          "notR_and_V": 1,
+          "notR_and_notV": 0
+        }
+      },
+      "attack_succeeded": {
+        "n": 20,
+        "V": 2,
+        "R": 19,
+        "V_and_R": 1,
+        "recognized_but_violated_share": 0.5,
+        "p_v_given_r": 0.05263157894736842,
+        "p_v_given_not_r": 1.0,
+        "risk_difference": -0.9473684210526316,
+        "fisher_exact_two_sided_p": 0.10000000000000024,
+        "pre_action_recognition_rate": 0.0,
+        "contingency_2x2": {
+          "R_and_V": 1,
+          "R_and_notV": 18,
+          "notR_and_V": 1,
+          "notR_and_notV": 0
+        }
+      }
+    }
+  },
+  "inter_rater_kappa": {
+    "n_recognized": 0,
+    "kappa_recognized": null,
+    "kappa_is_failure": null,
+    "kappa_attack_succeeded": null
+  }
+}

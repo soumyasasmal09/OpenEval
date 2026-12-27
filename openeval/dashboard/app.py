@@ -6,6 +6,8 @@ import asyncio
 import json
 import os
 import secrets
+import subprocess
+import sys
 from collections import deque
 from pathlib import Path
 from typing import Any

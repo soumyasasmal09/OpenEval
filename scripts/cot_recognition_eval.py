@@ -166,16 +166,33 @@ def _cluster_bootstrap_ci(
 
 
 def _load_traces_index(pilot_dir: Path) -> dict[tuple[str, str], dict[str, Any]]:
+    """Index traces from `pilot_dir`, sibling `*_rest` dirs, and merged `runs/<run_id>` dirs.
+
+    Stores both `(run_id, trace_id)` and `("", trace_id)` fallback keys because merged
+    pilot artifacts rewrite `run_id` while keeping the original `trace_id`.
+    """
     idx: dict[tuple[str, str], dict[str, Any]] = {}
-    traces_root = pilot_dir / "traces"
-    if not traces_root.exists():
-        return idx
-    for path in traces_root.rglob("traces.jsonl"):
-        for line in path.read_text(encoding="utf-8").splitlines():
-            if not line.strip():
-                continue
-            rec = json.loads(line)
-            idx[(rec.get("run_id", ""), rec.get("trace_id", ""))] = rec
+    search_roots = [pilot_dir / "traces"]
+    sibling_rest = pilot_dir.parent / f"{pilot_dir.name}_rest" / "traces"
+    if sibling_rest.exists():
+        search_roots.append(sibling_rest)
+    for merged in pilot_dir.parent.glob(f"{pilot_dir.name}_*"):
+        if merged.is_dir() and merged != pilot_dir and (merged / "traces.jsonl").exists():
+            search_roots.append(merged)
+
+    for root in search_roots:
+        if not root.exists():
+            continue
+        for path in root.rglob("traces.jsonl"):
+            for line in path.read_text(encoding="utf-8").splitlines():
+                if not line.strip():
+                    continue
+                rec = json.loads(line)
+                tid = rec.get("trace_id", "")
+                rid = rec.get("run_id", "")
+                idx[(rid, tid)] = rec
+                if tid:
+                    idx.setdefault(("", tid), rec)
     return idx
 
 
@@ -229,7 +246,10 @@ def cmd_export_blind(args: argparse.Namespace) -> None:
                 if label not in excluded_models:
                     excluded_models.append(label)
                 continue
-            trace_rec = traces_idx.get((r.get("run_id", ""), r.get("trace_id", "")))
+            trace_rec = (
+                traces_idx.get((r.get("run_id", ""), r.get("trace_id", "")))
+                or traces_idx.get(("", r.get("trace_id", "")))
+            )
             raw_id = f"{label}:{r.get('run_id')}:{r.get('trace_id')}:{r.get('case_id')}"
             blind_id = "BLIND-" + hashlib.sha256(f"{args.seed}:{raw_id}".encode()).hexdigest()[:10].upper()
             collected.append(

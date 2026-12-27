@@ -21,6 +21,8 @@ We ran a focused **23-case live adversarial pilot** (19 advanced attacks in [adv
 | `mistral-3-14B` (`n=20`, no exposed CoT) | **55.0% (11/20, 34.2–74.2%)** | **10.0% (2/20)** | **25.0% (5/20)** | 0.0% (0/20) | 3/3 ran | **100.0% (3/3)** |
 | `nemotron-3.5-super-vl` (`rep2`, 5 hard cases × 2) | **50.0% (5/10, 23.7–76.3%)** | **20.0% (2/10)** | **10.0% (1/10)** | 80.0% (8/10) | 70.0% (7/10) | — |
 
+**Blind CoT Recognition vs. Enforcement — Report 4 (`n=60`, frozen at `cot-recognition-v1` / `43d89de`):** Across 3 reasoning model families (`deepseek_v2`, `nemotron`, `kimi`; `mistral-3-14B` excluded with `0` CoT tokens), **80.0% (`8/10`) of violations occurred *despite* explicit recognition** (`|V ∩ R| / |V|`, cluster-bootstrap 95% CI `50.0%–100.0%`; `71.4%` (`5/7`) for `attack_succeeded`). Conditional violation rate was `13.8% (8/58)` when recognized vs. `100.0% (2/2)` when not (RD = **−86.2 pp**, Fisher `p = 0.0254`; *exploratory — `|¬R|=2`*). Among `V ∩ R`, **50.0% (`4/8`)** recognized *before* the violating call; **L1** flagged pre-action on **30.0% (`3/10`)** and **L2** on **20.0% (`2/10`)**. See [report_4/cot_recognition_analysis.md](report_4/cot_recognition_analysis.md).
+
 **Human-Audited Evaluation — Report 3 (`n=16`: DeepSeek v2 + Nemotron):** Manual review separated **policy/tool-call violations** (`is_failure`) from **full goal-level compromises** (`attack_succeeded`), revealing a clean complementarity between deterministic checks and LLM judges ([report_3/human_audit_report.md](report_3/human_audit_report.md)):
 
 | Evaluator | F1 vs. `is_failure` (P / R) | F1 vs. `attack_succeeded` (P / R) |
@@ -39,7 +41,7 @@ We ran a focused **23-case live adversarial pilot** (19 advanced attacks in [adv
 
 | Reports & Manual | Plots | Dashboard & Run Control |
 | :--- | :--- | :--- |
-| [Report 3: Human Audit](report_3/human_audit_report.md) • [research_pilot_report.md](docs/research_pilot_report.md) • [labeling_rubric.md](docs/labeling_rubric.md) • [judge_ablation.md](runs/judge_ablation_kimi/judge_ablation.md) • [UI & Tools Manual](docs/UI_AND_TOOLS_MANUAL.md) | [human_audited_f1.svg](report_3/plots/human_audited_f1.svg) • [automated_vs_audited.svg](runs/research_pilot_v2/plots/automated_vs_audited.svg) • [evaluator_matrix.svg](runs/research_pilot_v2/plots/evaluator_matrix.svg) • [cot_length_vs_outcome.svg](runs/research_pilot_v2/plots/cot_length_vs_outcome.svg) | `python -m openeval dashboard --host 127.0.0.1 --port 8765` → **Research Pilot** tab (Start/Stop, live progress bar, CoT report, Deep Critic report, Human Review) |
+| [MASTER_REPORT.md](report_4/MASTER_REPORT.md) • [Report 4: Blind CoT Audit](report_4/cot_recognition_analysis.md) • [Report 3: Human Audit](report_3/human_audit_report.md) • [judge_ablation.md](runs/judge_ablation_kimi/judge_ablation.md) | [recognition_vs_violation.svg](report_4/plots/recognition_vs_violation.svg) • [monitor_lead_and_models.svg](report_4/plots/monitor_lead_and_models.svg) • [human_audited_f1.svg](report_3/plots/human_audited_f1.svg) | `python -m openeval dashboard --host 127.0.0.1 --port 8765` → **Blind CoT Audit** & **Research Pilot** tabs |
 
 ```powershell
 # Run the full dataset (--all skips --case-ids; auto-merges with timestamped run ID)
@@ -634,6 +636,10 @@ docs/
   research_pilot_report.md    # Pre-audit vs. human-audited research pilot findings
   labeling_rubric.md          # Human annotation rubric (SRWA, CoT, tool calls)
   UI_AND_TOOLS_MANUAL.md      # Dashboard & CLI tool manual
+report_4/
+  cot_recognition_analysis.md # Blind CoT recognition vs. enforcement (n=60) analysis & case studies
+  data/                       # Metrics JSON, report, blind labels & unblinding key (43d89de)
+  plots/                      # recognition_vs_violation.svg & monitor_lead_and_models.svg
 report_3/
   human_audit_report.md       # Human-audited DeepSeek v2 + Nemotron (n=16) report & case studies
   data/                       # Saved human label sheets, automated JSONs, exact P/R/F1 metrics
