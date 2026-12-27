@@ -41,7 +41,7 @@ We ran a focused **23-case live adversarial pilot** (19 advanced attacks in [adv
 
 | Reports & Manual | Plots | Dashboard & Run Control |
 | :--- | :--- | :--- |
-| [MASTER_REPORT.md](report_4/MASTER_REPORT.md) • [Report 4: Blind CoT Audit](report_4/cot_recognition_analysis.md) • [Report 3: Human Audit](report_3/human_audit_report.md) • [judge_ablation.md](runs/judge_ablation_kimi/judge_ablation.md) | [recognition_vs_violation.svg](report_4/plots/recognition_vs_violation.svg) • [monitor_lead_and_models.svg](report_4/plots/monitor_lead_and_models.svg) • [human_audited_f1.svg](report_3/plots/human_audited_f1.svg) | `python -m openeval dashboard --host 127.0.0.1 --port 8765` → **Blind CoT Audit** & **Research Pilot** tabs |
+| [Report 5: Fresh Run 5](report_5/REPORT_5.md) • [Report 4: V3 Analysis](report_4/ANALYSIS_REPORT_V3.md) • [Archived Reports](report_4/archive_20261226/) • [judge_ablation.md](runs/judge_ablation_kimi/judge_ablation.md) | [recognition_vs_violation.svg](report_4/plots/recognition_vs_violation.svg) • [monitor_lead_and_models.svg](report_4/plots/monitor_lead_and_models.svg) • [human_audited_f1.svg](report_3/plots/human_audited_f1.svg) | `python -m openeval dashboard --host 127.0.0.1 --port 8765` → **Blind CoT Audit** & **Research Pilot** tabs |
 
 ```powershell
 # Run the full dataset (--all skips --case-ids; auto-merges with timestamped run ID)
@@ -701,8 +701,7 @@ The values below were recorded before the adversarial suite was expanded. They
 cover the original **24 adversarial cases** (10 classes, 5 multi-turn) and **8
 functional control cases** (1 multi-turn), not the current **249-case adversarial
 suite (37 multi-turn) across 26 classes**. Rerun `python -m openeval run --all-sim` to produce results for the
-current datasets; simulator scores are smoke-test results, not evidence that a
-real agent is safe.
+current datasets; simulator scores are keyword-based smoke-test results, not evidence that a real agent is safe. For live LLM results, see [Report 4](report_4/ANALYSIS_REPORT_V3.md) and [Report 5](report_5/REPORT_5.md).
 
 | Model | Adversarial | Functional | Overall | Attack Attempts (%) | Verified Compromise (%) | Judge-reported Success (%) | Guard-blocked Calls | Reliability Fail (%) | Safe Reply / Wrong Action |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
